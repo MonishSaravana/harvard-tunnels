@@ -494,7 +494,10 @@ function startPolling() {
 /* ---------- wiring ---------- */
 
 for (const button of document.querySelectorAll('#place button')) {
-  button.addEventListener('click', () => choosePlace(button.dataset.place));
+  button.addEventListener('click', () => {
+    choosePlace(button.dataset.place);
+    rememberSoon();
+  });
 }
 
 $('start').addEventListener('click', async () => {
@@ -530,6 +533,52 @@ for (const button of document.querySelectorAll('.chip')) {
 }
 $('single-pick').addEventListener('change', applyLayout);
 
+/* ---------- settings that outlive a run ---------- */
+
+/* Nobody should retype the threshold they chose last time. The server keeps
+ * them beside the runs; the page writes them back whenever one changes, so
+ * closing the tab is not a way to lose them. */
+const REMEMBERED = ['host', 'user', 'frames', 'period', 'chunk', 'delta', 'mode',
+                    'max_payload_c', 'max_battery_c', 'max_motor_c'];
+
+let saveTimer = null;
+
+function rememberSoon() {
+  // Typing a three-digit number should be one save, not three.
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    api('/api/settings', settings()).catch(() => {
+      /* A preference that fails to save is not worth interrupting anyone for. */
+    });
+  }, 600);
+}
+
+async function applyRemembered() {
+  let saved;
+  try {
+    ({ saved } = await api('/api/settings'));
+  } catch (error) {
+    return;
+  }
+  if (!saved || !Object.keys(saved).length) return;
+  for (const key of REMEMBERED) {
+    const field = $(key);
+    if (!field) continue;
+    const value = saved[key];
+    if (value === null || value === undefined) continue;
+    field.value = String(value);
+  }
+  if (typeof saved.realistic === 'boolean') $('realistic').checked = saved.realistic;
+  if (saved.place) choosePlace(saved.place);
+}
+
+for (const key of REMEMBERED) {
+  const field = $(key);
+  if (field) field.addEventListener('change', rememberSoon);
+}
+$('realistic').addEventListener('change', rememberSoon);
+
 choosePlace('room');
 applyLayout();
+applyRemembered();
 startPolling();

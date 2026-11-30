@@ -120,6 +120,69 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(watch.stopping())
 
 
+class RememberedSettingsTests(unittest.TestCase):
+    """Settings outlive a run, and a password never joins them."""
+
+    def console_in(self, directory):
+        from thermal.console import Console
+        return Console(runs_dir=Path(directory) / "runs")
+
+    def test_nothing_remembered_yet_is_not_an_error(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.console_in(directory).remembered(), {})
+
+    def test_what_was_chosen_comes_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            console = self.console_in(directory)
+            console.remember(Settings.from_request(
+                {"place": "tunnel", "delta": 3, "frames": 60, "host": "10.0.0.4"}))
+            saved = self.console_in(directory).remembered()
+            self.assertEqual(saved["place"], "tunnel")
+            self.assertEqual(saved["delta"], 3.0)
+            self.assertEqual(saved["frames"], 60)
+            self.assertEqual(saved["host"], "10.0.0.4")
+
+    def test_a_password_is_never_written_to_disk(self):
+        """The Keychain holds it. Nothing here may keep a copy."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            console = self.console_in(directory)
+            console.remember(Settings.from_request({"place": "room"}))
+            written = console.settings_path.read_text()
+            self.assertNotIn("password", written.lower())
+            self.assertNotIn("password", str(Settings().remembered()).lower())
+
+    def test_a_corrupt_file_is_treated_as_absent(self):
+        """Losing a preference is a shrug. Refusing to start over it is not."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            console = self.console_in(directory)
+            console.runs.mkdir(parents=True, exist_ok=True)
+            console.settings_path.write_text("{not json at all")
+            self.assertEqual(console.remembered(), {})
+
+    def test_a_json_file_that_is_not_an_object_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            console = self.console_in(directory)
+            console.runs.mkdir(parents=True, exist_ok=True)
+            console.settings_path.write_text("[1, 2, 3]")
+            self.assertEqual(console.remembered(), {})
+
+    def test_what_is_remembered_survives_the_untrusted_reader(self):
+        """A remembered file is read back through the same clamping as a form."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            console = self.console_in(directory)
+            console.runs.mkdir(parents=True, exist_ok=True)
+            console.settings_path.write_text('{"frames": 99999, "delta": -40}')
+            restored = Settings.from_request(console.remembered())
+            self.assertEqual(restored.frames, LIMITS["frames"][1])
+            self.assertEqual(restored.delta, LIMITS["delta"][0])
+
+
 class WordingTests(unittest.TestCase):
     """The page may not imply it can stop the robot, because it cannot.
 
