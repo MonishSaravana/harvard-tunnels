@@ -34,7 +34,13 @@ body {
   font: 13px/1.5 var(--font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: 40px;
+  /* The page is meant to be looked up at from beside a robot, so it fills the
+     screen once and does not scroll. Regions that can outgrow their box scroll
+     inside themselves instead. Small windows fall back to scrolling, below. */
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 button, input, select { font: inherit; color: inherit; }
 
@@ -65,19 +71,25 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- layout ---------- */
 main {
   display: grid;
-  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
-  gap: 18px;
-  padding: 18px 20px;
-  align-items: start;
-  max-width: 1500px;
-  margin: 0 auto;
+  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 14px;
+  flex: 1;
+  min-height: 0;          /* lets the children own the height, not the content */
 }
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 16px 17px 18px;
+  padding: 13px 14px 14px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
+/* The settings column scrolls on its own if the knobs are open; the camera
+   column never does. */
+.panel.side { overflow-y: auto; overflow-x: hidden; }
+.panel.main { overflow: hidden; gap: 10px; }
 .panel h2 {
   margin: 0 0 14px;
   font-size: 12px;
@@ -216,14 +228,27 @@ button:disabled { opacity: 0.45; cursor: default; }
 .chip.on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 #single-pick { width: auto; padding: 4px 8px; font-size: 12px; }
 
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.grid.one { grid-template-columns: 1fr; }
-.cell { margin: 0; min-width: 0; }
+.dock { display: flex; flex-direction: column; min-height: 0; flex: 1 1 62%; margin-top: 0; }
+/* Two thirds to the overlay, the rest stacked beside it. The overlay is the
+   one that gets looked at; depth and visual are glanced at. */
+.grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+.cell.lead { grid-row: 1 / 4; }
+.grid.one { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.grid.one .cell.lead { grid-row: auto; }
+.cell { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cell[hidden] { display: none; }
 .shot {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  flex: 1;
+  min-height: 0;
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -257,6 +282,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 #map {
   width: 100%;
   height: auto;
+  max-height: 30vh;
+  object-fit: contain;
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -283,36 +310,62 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stage-detail { color: var(--subtle); font-size: 12px; }
 .stage-consequence { color: var(--error); font-size: 11.5px; display: block; }
 
-/* ---------- folds: everything that is not a camera ---------- */
-.fold { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 12px; }
-.fold > summary {
+/* ---------- the record: one region, three things ---------- */
+.record { display: flex; flex-direction: column; min-height: 0; flex: 1 1 38%; }
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+  flex-wrap: wrap;
+}
+.tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 4px 9px;
   cursor: pointer;
+  color: var(--subtle);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--subtle);
   font-weight: 600;
-  list-style: none;
 }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary::before { content: "▸ "; }
-.fold[open] > summary::before { content: "▾ "; }
-.fold > summary .count { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
-.fold #map, .fold #stages, .fold #files, .fold #transcript { margin-top: 11px; }
+.tab:hover { color: var(--text); background: var(--hover); }
+.tab.on { color: var(--accent); background: var(--accent-dim); border-color: var(--accent); }
+.tab[hidden] { display: none; }
+.tab .count { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.tabnote {
+  margin-left: auto;
+  color: var(--subtle);
+  font-size: 11px;
+  max-width: 52ch;
+  line-height: 1.45;
+}
+.tabbody { flex: 1; min-height: 0; position: relative; }
+.pane {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding-top: 9px;
+  display: none;
+}
+.pane.on { display: block; }
 
 /* ---------- the compact bar shown while a run is going ---------- */
 #running-summary .sumline { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; }
 #running-summary .sumline span:first-child { font-weight: 600; }
 #running-summary .muted { font-size: 12px; }
 #stop-top { width: 100%; }
-body.running main { grid-template-columns: minmax(0, 1fr); }
-body.running #setup { padding: 13px 15px 14px; }
+/* The side column keeps the numbers and the plan view while a run is going,
+   so it stays. Only the form inside it is replaced by the summary. */
+body.running #setup { padding: 13px 14px 14px; }
 body.running #setup h2 { margin-bottom: 11px; }
 
 #transcript {
-  margin: 11px 0 0;
-  max-height: 300px;
-  overflow: auto;
+  margin: 0;
+  overflow: visible;
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -358,3 +411,17 @@ body.running #setup h2 { margin-bottom: 11px; }
 /* A tile no robot is present to fill reads as broken unless it says so. */
 .num.unavailable { opacity: 0.5; }
 .num.unavailable .n { color: var(--subtle); }
+
+/* Below this, one screen stops being possible and scrolling is the honest
+   answer. The laptop case above is the one that matters in the room. */
+@media (max-width: 1000px), (max-height: 620px) {
+  body { height: auto; overflow: auto; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .panel.side, .panel.main { overflow: visible; }
+  .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+  .cell.lead { grid-row: auto; grid-column: 1 / 3; }
+  .shot { aspect-ratio: 4 / 3; flex: none; }
+  .tabbody { position: static; min-height: 240px; }
+  .pane { position: static; max-height: 320px; }
+  .tabnote { max-width: none; margin-left: 0; width: 100%; }
+}

@@ -135,11 +135,30 @@ class WordingTests(unittest.TestCase):
         self.copy = self.page + Path("thermal/web/console.js").read_text()
 
     def test_the_button_is_not_called_a_stop(self):
-        self.assertIn("End the run", self.page)
+        self.assertIn("End recording", self.page)
         self.assertNotIn(">Stop<", self.page)
         self.assertNotIn("E-STOP", self.page.upper().replace("E-STOP IS ON THE TABLET", "")
                          .replace("NO LEASE, NO E-STOP", "")
                          .replace("THIS PAGE CANNOT STOP THE ROBOT", ""))
+
+    def test_the_buttons_say_recording_rather_than_running(self):
+        """"Start the run" can be read as "start moving", next to a robot.
+
+        The application records while somebody else drives. Both buttons name
+        that, so neither can be mistaken for a motion control by someone
+        glancing at the screen with their other hand on a tablet.
+        """
+        self.assertIn(">Start recording<", self.page)
+        self.assertIn(">End recording<", self.page)
+        self.assertNotIn(">Start the run<", self.page)
+
+    def test_the_page_says_who_is_driving(self):
+        """The header alone is not enough: it is also said beside the button."""
+        self.assertIn("you drive from the tablet", self.page)
+        self.assertIn("records while you drive from the tablet", self.page)
+
+    def test_the_page_says_it_never_moves_the_robot(self):
+        self.assertIn("it never moves it", self.page)
 
     def test_the_page_says_where_the_estop_actually_is(self):
         self.assertIn("This page cannot stop the robot", self.page)

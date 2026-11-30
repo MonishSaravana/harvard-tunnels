@@ -142,10 +142,11 @@ function drawStages(state) {
   $('stage-count').textContent = state.stages.length
     ? (failed ? `— ${failed} of ${state.stages.length} did not work` : `— ${state.stages.length} ok`)
     : '';
-  // A failure is the one thing worth opening the fold for by itself.
-  if (failed && !$('fold-stages').dataset.opened) {
-    $('fold-stages').open = true;
-    $('fold-stages').dataset.opened = '1';
+  // A failure is the one thing worth pulling the operator's eye by itself.
+  const stagesTab = document.querySelector('.tab[data-tab="stages"]');
+  if (failed && !stagesTab.dataset.shown) {
+    stagesTab.dataset.shown = '1';
+    showTab('stages');
   }
   if (!state.stages.length) {
     // The offline demo touches no robot, so it has nothing to check. Saying so
@@ -414,12 +415,16 @@ function paintCloud(points, route) {
 }
 
 function drawResult(state) {
-  const box = $('fold-result');
+  const tab = document.querySelector('.tab[data-tab="result"]');
   if (!state.result || state.running) {
-    box.hidden = true;
+    tab.hidden = true;
     return;
   }
-  box.hidden = false;
+  // Appears only once there is something written, and takes the eye once,
+  // because at that point the run is over and the files are the point.
+  const firstTime = tab.hidden;
+  tab.hidden = false;
+  if (firstTime) showTab('result');
   const files = state.result.files || {};
   const list = $('files');
   list.textContent = '';
@@ -492,11 +497,12 @@ function drawState(state) {
   drawResult(state);
 
   const log = $('transcript');
+  const pane = log.parentElement;
   const text_ = (state.transcript || []).join('\n');
   if (log.textContent !== text_) {
-    const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+    const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 24;
     log.textContent = text_;
-    if (atBottom) log.scrollTop = log.scrollHeight;
+    if (atBottom) pane.scrollTop = pane.scrollHeight;
   }
 }
 
@@ -544,6 +550,19 @@ $('stop').addEventListener('click', async () => {
     $('stop').disabled = false;
   }
 });
+
+function showTab(name) {
+  for (const tab of document.querySelectorAll('.tab')) {
+    tab.classList.toggle('on', tab.dataset.tab === name);
+  }
+  for (const pane of document.querySelectorAll('.pane')) {
+    pane.classList.toggle('on', pane.dataset.pane === name);
+  }
+}
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => showTab(tab.dataset.tab));
+}
 
 $('stop-top').addEventListener('click', () => $('stop').click());
 
