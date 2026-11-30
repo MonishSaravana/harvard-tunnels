@@ -120,6 +120,64 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(watch.stopping())
 
 
+class WrittenRecordTests(unittest.TestCase):
+    """A watched run must write the same folder an unwatched one writes.
+
+    Spot's Wi-Fi has no internet, so the folder is the only record that leaves
+    the room. Whether anyone is watching the page is not allowed to change what
+    survives: the console is a window onto the run, never a different run.
+    """
+
+    def bringup_args(self, output):
+        # No host, so this is the check-this-machine path and no robot is touched.
+        import argparse
+        return argparse.Namespace(
+            host=None, user="user", password=None, output=str(output),
+            frames=4, period=0.0, chunk=0, delta=None, mode="auto",
+            max_payload_c=42.0, max_battery_c=52.0, max_motor_c=85.0,
+            room=True, tunnel=False, no_height_band=False, no_open=True,
+            no_recording=False, route=None, previous=None, expected_pan=None,
+            expected_tilt=None, visual=None, depth=None, duration=None)
+
+    def test_a_watched_run_writes_what_an_unwatched_run_writes(self):
+        import tempfile
+        from thermal.bringup import run_bringup
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            alone, watched = base / "alone", base / "watched"
+            run_bringup(self.bringup_args(alone))
+
+            state = RunState()
+            state.reset(Settings(), watched)
+            watcher = ConsoleWatch(state)
+            run_bringup(self.bringup_args(watched), watch=watcher)
+
+            self.assertEqual(sorted(p.name for p in alone.iterdir()),
+                             sorted(p.name for p in watched.iterdir()))
+            # The transcript on disk is the deliverable; the page only mirrors it.
+            on_disk = (watched / "console.txt").read_text().splitlines()
+            self.assertEqual(len((alone / "console.txt").read_text().splitlines()),
+                             len(on_disk))
+            self.assertEqual(state.transcript, on_disk)
+            self.assertTrue(state.stages, "the page saw no checklist at all")
+
+    def test_the_diagnostics_file_is_still_written_for_a_watched_run(self):
+        """The operator never opens this. It is what gets read afterwards."""
+        import json
+        import tempfile
+        from thermal.bringup import run_bringup
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "run"
+            state = RunState()
+            state.reset(Settings(), output)
+            run_bringup(self.bringup_args(output), watch=ConsoleWatch(state))
+            written = json.loads((output / "diagnostics.json").read_text())
+            self.assertIn("stages", written)
+            self.assertIn("machine", written)
+
+
 class WordingTests(unittest.TestCase):
     """The page may not imply it can stop the robot, because it cannot.
 
