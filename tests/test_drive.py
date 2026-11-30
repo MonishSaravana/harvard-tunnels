@@ -391,6 +391,38 @@ class OperatorRoutesTests(unittest.TestCase):
         self.assertFalse(body["running"])
 
 
+class LauncherTests(unittest.TestCase):
+    """The only choice that can move the robot is the only one holding an E-stop."""
+
+    def setUp(self):
+        import pathlib
+        self.launcher = pathlib.Path("Start Thermal Inspection.command").read_text()
+
+    def test_the_driving_choice_says_it_moves_the_robot(self):
+        self.assertIn("THIS ONE MOVES THE ROBOT", self.launcher)
+
+    def test_the_driving_choice_runs_the_estop_in_this_window(self):
+        """The window is the E-stop; the page is not and never claims to be."""
+        self.assertIn("estop_nogui.py", self.launcher)
+        self.assertIn("THIS WINDOW IS THE E-STOP", self.launcher)
+
+    def test_driving_refuses_without_an_estop_to_offer(self):
+        """No SDK checkout means no E-stop, and no E-stop means no driving."""
+        self.assertIn("without an E-stop it will", self.launcher)
+
+    def test_the_recording_choice_still_takes_no_estop(self):
+        """Choice 5 must not have acquired an E-stop by being next to choice 6."""
+        import re
+        five = re.search(r'if \[\[ "\$choice" == "5" \]\]; then(.*?)\nfi\n',
+                         self.launcher, re.S)
+        self.assertIsNotNone(five, "choice 5 not found")
+        self.assertNotIn("estop", five.group(1).lower())
+        self.assertIn("-m thermal console", five.group(1))
+
+    def test_the_driving_choice_starts_the_drive_entry_point(self):
+        self.assertIn("-m drive", self.launcher)
+
+
 class SeparationTests(unittest.TestCase):
     """The recording half must stay unable to reach this one."""
 

@@ -58,8 +58,12 @@ echo "                    before you need it."
 echo "  5  Open the page  a browser console on this laptop: the same choices as"
 echo "                    buttons, the knobs with a note on each, and the numbers"
 echo "                    worth watching while it runs. It reads only, like this."
+echo "  6  Drive and record  the same page, plus W A S D driving from this laptop."
+echo "                    THIS ONE MOVES THE ROBOT. This window becomes the class"
+echo "                    E-stop and must stay open: space stops, r releases, q"
+echo "                    quits and closes the page. Needs the Spot SDK checkout."
 echo
-read -r "choice?Press Return for a room, or 2 / 3 / 4 / 5: "
+read -r "choice?Press Return for a room, or 2 / 3 / 4 / 5 / 6: "
 echo
 
 # 3. The offline demo touches nothing and needs no robot, so it runs here.
@@ -88,6 +92,72 @@ if [[ "$choice" == "5" ]]; then
     echo
     "$python" -m thermal console
     exit_code=$?
+    pause
+    exit $exit_code
+fi
+
+# 3c. Driving. This is the only choice in this file that can move the robot, so
+# it is also the only one that takes on the class E-stop. The pattern is the
+# SCOPE launcher's: this window runs the SDK's own estop_nogui.py in the
+# foreground and holds the E-stop for as long as it is open, while the console
+# runs behind it. Quitting here closes the console.
+#
+# The E-stop is the SDK's rather than ours on purpose. It is the one piece of
+# this that must work the first time, Boston Dynamics wrote and tested it, and
+# an E-stop nobody has exercised is worse than requiring a checkout.
+if [[ "$choice" == "6" ]]; then
+    estop="spot-sdk/python/examples/estop/estop_nogui.py"
+    if [[ ! -f "$estop" ]]; then
+        fail "Driving needs the Spot SDK checkout for its E-stop, and it is not here." \
+             "  Put the SDK at ./spot-sdk so that $estop exists." \
+             "  Without it this cannot offer an E-stop, and without an E-stop it will" \
+             "  not drive. Choice 5 records without driving and needs none of this."
+    fi
+    if ! security find-generic-password -s "$service" -a "$user_name" >/dev/null 2>&1; then
+        echo "Save the Spot password for '$user_name' once. It goes in your macOS Keychain."
+        security add-generic-password -s "$service" -a "$user_name" -w || { pause; exit 1; }
+    fi
+    password="$(security find-generic-password -s "$service" -a "$user_name" -w)" || { pause; exit 1; }
+
+    echo "Looking for Spot at $host…"
+    if ! nc -z -G 3 "$host" 443 >/dev/null 2>&1; then
+        unset password
+        fail "Spot at $host is not reachable. Join Spot's Wi-Fi and run this again."
+    fi
+
+    logs="$HOME/Library/Logs/HarvardTunnels"
+    mkdir -p "$logs"
+    echo "Starting the operator console (log: $logs/console.log)…"
+    SPOT_PASSWORD="$password" "$python" -m drive --host "$host" --user "$user_name" \
+        >"$logs/console.log" 2>&1 &
+    app=$!
+    trap 'kill $app 2>/dev/null; wait $app 2>/dev/null' EXIT INT TERM
+    sleep 2
+    if ! kill -0 "$app" 2>/dev/null; then
+        echo "The console stopped right after starting. Last lines:"
+        tail -n 15 "$logs/console.log"
+        unset password
+        fail "Fix the problem above, then run this again."
+    fi
+
+    echo
+    echo "THIS WINDOW IS THE E-STOP. Keep it open while the robot is powered."
+    echo "  space = STOP    r = release    q = quit (also closes the page)"
+    echo
+    echo "The page cannot stop the robot. This window can. Driving on the page stays"
+    echo "locked until the E-stop is released and Spot is standing still."
+    echo
+    BOSDYN_CLIENT_USERNAME="$user_name" BOSDYN_CLIENT_PASSWORD="$password" \
+        "$python" "$estop" "$host"
+    exit_code=$?
+    unset password
+    if (( exit_code != 0 )); then
+        echo
+        echo "The E-stop stopped (exit $exit_code), so the console was closed too."
+        echo "  MotorsOnError: Spot's motors are on from the tablet. Power them off there."
+        echo "  InvalidLoginError: wrong saved password. Fix it with:"
+        echo "    security delete-generic-password -s \"$service\" -a \"$user_name\""
+    fi
     pause
     exit $exit_code
 fi
