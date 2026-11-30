@@ -25,10 +25,24 @@ from .frames import CELSIUS, RELATIVE
 SPOT_CAM_IR_WIDTH = 640
 SPOT_CAM_IR_HEIGHT = 512
 SPOT_CAM_IR_HZ = 7.5
-# Published horizontal and vertical field of view for the Spot CAM+IR thermal
-# lens has not been confirmed here; this is an assumption, and it sets how many
-# frames a wall-mounted finding appears in.
-SPOT_CAM_IR_HFOV_DEG = 32.0
+# From the Spot CAM+IR datasheet: "FoV = 69 x 56" for the IR camera, alongside
+# the 640x512 resolution and 7.5 Hz above. Square pixels at that resolution make
+# 69 degrees across imply 57.6 down, against the 56 stated, so the two agree to
+# about a degree and a half and one focal length describes both axes.
+#
+# This was 32 degrees until the datasheet was read, carried as an explicitly
+# flagged assumption. It was wrong by more than a factor of two, and it is not a
+# cosmetic number: it sets the focal length every projection uses, so a region at
+# the edge of the frame 5 m away was being placed 1.4 m off the camera axis when
+# the truth is 3.4 m. Everything placed off-centre was pulled towards the middle.
+SPOT_CAM_IR_HFOV_DEG = 69.0
+SPOT_CAM_IR_VFOV_DEG = 56.0
+
+# Also from the datasheet, and the reason a decode can be judged plausible at
+# all: the scene temperature range is -40 to +160 C in high gain and -40 to
+# +550 C in low gain. A frame outside that is not a frame.
+SPOT_CAM_IR_SCENE_C = (-40.0, 550.0)
+SPOT_CAM_IR_HIGH_GAIN_C = (-40.0, 160.0)
 
 
 @dataclass(frozen=True)

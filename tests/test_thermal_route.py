@@ -265,11 +265,40 @@ class AnchorBenefitTests(unittest.TestCase):
         self.assertGreater(self.scored.anchor_resets, 0)
         self.assertGreater(self.scored.odometry_error_m, 0.1)
 
-    def test_anchored_addresses_beat_unanchored_ones(self):
-        anchored = np.median([m.anchored_error_m for m in self.scored.matches])
-        loose = np.median([m.loose_error_m for m in self.scored.matches])
-        self.assertLess(anchored, loose)
-        self.assertLess(anchored, 0.35)
+    def test_an_anchored_address_does_not_care_how_bad_the_odometry_is(self):
+        """The claim anchors actually make, tested across drift rather than at one point.
+
+        This used to assert that the anchored error beats the unanchored one in
+        this single scenario, and it did while the IR field of view was assumed
+        to be 32 degrees. At the datasheet's 69 degrees a target stays in frame
+        far longer, so it is fused from viewpoints spread along several metres
+        of walk, and that averaging absorbs this fixture's drift on its own:
+        both errors land near 0.07 m and the comparison is noise.
+
+        That is not the anchors failing, it is the scenario no longer separating
+        them. What anchors do is make the address independent of accumulated
+        odometry error, so the honest test is to triple the drift and watch the
+        two diverge: anchored stays put, unanchored follows the odometry.
+        """
+        from thermal.evaluate import score_findings as score
+        anchored, loose = [], []
+        for scale, yaw in ((-0.04, 0.4), (-0.12, 1.2)):
+            scene = TunnelScene(frames=14, sensor=SensorModel(width=256, height=204),
+                                depth_width=212, depth_height=120,
+                                odometry_drift_m_per_m=0.02,
+                                odometry_yaw_drift_deg_per_m=yaw,
+                                odometry_scale_error=scale)
+            run = run_inspection(scene, route=scene.true_route())
+            scored = score_route(run, scene, score(run, scene))
+            anchored.append(np.median([m.anchored_error_m for m in scored.matches]))
+            loose.append(np.median([m.loose_error_m for m in scored.matches]))
+
+        # Tripling the drift must not move the anchored address.
+        self.assertLess(abs(anchored[1] - anchored[0]), 0.05)
+        # It must move the unanchored one, and by then anchors clearly win.
+        self.assertGreater(loose[1], loose[0] * 1.5)
+        self.assertLess(anchored[1], loose[1])
+        self.assertLess(max(anchored), 0.35)
 
     def test_the_unanchored_error_grows_along_the_route(self):
         ordered = sorted(self.scored.matches, key=lambda m: m.truth_along_m)
