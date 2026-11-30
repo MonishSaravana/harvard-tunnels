@@ -35,6 +35,7 @@ const FILE_NOTES = {
 let place = 'room';
 let lastFrame = '';
 let polling = null;
+let layout = 'grid';
 
 /* ---------- talking to the server ---------- */
 
@@ -118,6 +119,15 @@ function drawNumbers(state) {
 
 function drawStages(state) {
   const list = $('stages');
+  const failed = state.stages.filter((stage) => !stage.ok && !stage.optional).length;
+  $('stage-count').textContent = state.stages.length
+    ? (failed ? `— ${failed} of ${state.stages.length} did not work` : `— ${state.stages.length} ok`)
+    : '';
+  // A failure is the one thing worth opening the fold for by itself.
+  if (failed && !$('fold-stages').dataset.opened) {
+    $('fold-stages').open = true;
+    $('fold-stages').dataset.opened = '1';
+  }
   if (!state.stages.length) {
     // The offline demo touches no robot, so it has nothing to check. Saying so
     // beats an empty list that reads like something failed.
@@ -256,6 +266,7 @@ async function loadView(kind, element) {
     const old = objectUrls.get(element);
     element.src = url;
     element.hidden = false;
+    element.parentElement.classList.add('filled');
     objectUrls.set(element, url);
     if (old) URL.revokeObjectURL(old);
   } catch (error) {
@@ -263,19 +274,128 @@ async function loadView(kind, element) {
   }
 }
 
+/* Which cells are on screen, and therefore which views are worth fetching. */
+function shownViews() {
+  if (layout === 'one') return [$('single-pick').value];
+  return ['visual', 'thermal', 'overlay', 'depth'];
+}
+
+function applyLayout() {
+  $('grid').classList.toggle('one', layout === 'one');
+  const shown = shownViews();
+  for (const cell of document.querySelectorAll('.cell')) {
+    cell.hidden = !shown.includes(cell.dataset.view);
+  }
+  for (const button of document.querySelectorAll('.chip')) {
+    button.classList.toggle('on', button.dataset.layout === layout);
+  }
+  $('single-pick').hidden = layout !== 'one';
+  lastFrame = '';          // force a refetch of whatever just became visible
+  poll();
+}
+
 function drawViews(state) {
-  if (!$('views').open || !state.has_frame) return;
+  if (!state.has_frame) return;
+  const shown = shownViews();
+  if (shown.includes('cloud')) drawCloud();
   if (state.frame_id === lastFrame) return;
   lastFrame = state.frame_id;
-  loadView('thermal', $('img-thermal'));
-  if (state.has_visual) {
-    loadView('visual', $('img-visual'));
-    loadView('overlay', $('img-overlay'));
+  if (shown.includes('thermal')) loadView('thermal', $('img-thermal'));
+  if (!state.has_visual) return;
+  if (shown.includes('visual')) loadView('visual', $('img-visual'));
+  if (shown.includes('overlay')) loadView('overlay', $('img-overlay'));
+  if (shown.includes('depth')) loadView('depth', $('img-depth'));
+}
+
+/* ---------- the point cloud ---------- */
+
+let cloudBusy = false;
+
+async function drawCloud() {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const { points, route } = await api('/api/cloud');
+    paintCloud(points || [], route || []);
+  } catch (error) {
+    /* Nothing to draw; the state poll reports a console that has stopped. */
+  } finally {
+    cloudBusy = false;
+  }
+}
+
+function paintCloud(points, route) {
+  const canvas = $('cloud');
+  const context = canvas.getContext('2d');
+  const { width, height } = canvas;
+  context.fillStyle = '#070808';
+  context.fillRect(0, 0, width, height);
+  $('cloud-count').textContent = points.length
+    ? `${points.length.toLocaleString()} points, thinned`
+    : 'the walk so far';
+  if (!points.length) {
+    context.fillStyle = '#848d92';
+    context.font = '20px system-ui, sans-serif';
+    context.fillText('the room appears here as it is walked', 28, 44);
+    return;
+  }
+
+  // A fixed three-quarter view. The world is Z-up, so this is a rotation about
+  // Z followed by a tilt, written out rather than carried in a matrix library.
+  const yaw = -0.62;
+  const tilt = 0.52;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const ct = Math.cos(tilt);
+  const st = Math.sin(tilt);
+  const flat = ([x, y, z]) => {
+    const rx = x * cy - y * sy;
+    const ry = x * sy + y * cy;
+    return [rx, ry * st - z * ct];
+  };
+
+  const screen = points.map((p) => flat(p));
+  const xs = screen.map((p) => p[0]);
+  const ys = screen.map((p) => p[1]);
+  const pad = 30;
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const scale = Math.min((width - pad * 2) / Math.max(maxX - minX, 0.5),
+                         (height - pad * 2) / Math.max(maxY - minY, 0.5));
+  const ox = width / 2 - ((minX + maxX) / 2) * scale;
+  const oy = height / 2 - ((minY + maxY) / 2) * scale;
+
+  // Far points first, so near surfaces end up drawn over the ones behind them.
+  const order = points.map((p, index) => index)
+    .sort((a, b) => screen[b][1] - screen[a][1]);
+  const size = Math.max(1.4, Math.min(3.2, 140 / Math.sqrt(points.length)));
+  for (const index of order) {
+    const [sxp, syp] = screen[index];
+    const [, , , r, g, b] = points[index];
+    context.fillStyle = `rgb(${r},${g},${b})`;
+    context.fillRect(ox + sxp * scale, oy + syp * scale, size, size);
+  }
+
+  if (route.length > 1) {
+    context.strokeStyle = '#3ecf9b';
+    context.lineWidth = 2.4;
+    context.lineJoin = 'round';
+    context.beginPath();
+    route.forEach(([x, y], index) => {
+      // The walk is drawn at the floor, which is where the robot stood.
+      const [sxp, syp] = flat([x, y, 0]);
+      const px = ox + sxp * scale;
+      const py = oy + syp * scale;
+      return index ? context.lineTo(px, py) : context.moveTo(px, py);
+    });
+    context.stroke();
   }
 }
 
 function drawResult(state) {
-  const box = $('result');
+  const box = $('fold-result');
   if (!state.result || state.running) {
     box.hidden = true;
     return;
@@ -322,9 +442,21 @@ function drawState(state) {
   // not the default, so the two never disagree about what is happening.
   if (state.place && state.place !== place) choosePlace(state.place);
 
+  // While a run is going the form is replaced by a summary and the page goes
+  // to one column, because the cameras are what is worth the width then.
+  document.body.classList.toggle('running', state.running);
+  $('setup-form').hidden = state.running;
+  $('running-summary').hidden = !state.running;
+  if (state.running) {
+    $('sum-place').textContent = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo' }[state.place] || '';
+    const parts = [`${state.wanted} captures`];
+    if (state.limits.payload) parts.push(`stops at ${state.limits.payload} C payload`);
+    $('sum-knobs').textContent = parts.join(' · ');
+  }
+
   $('start').disabled = state.running;
   $('stop').hidden = !state.running;
-  for (const node of document.querySelectorAll('#setup input, #setup select, #place button')) {
+  for (const node of document.querySelectorAll('#setup-form input, #setup-form select, #place button')) {
     node.disabled = state.running;
   }
 
@@ -369,7 +501,6 @@ $('start').addEventListener('click', async () => {
   $('start').disabled = true;
   try {
     await api('/api/start', settings());
-    $('views').open = true;
     await poll();
   } catch (error) {
     $('state-text').textContent = error.message;
@@ -389,11 +520,16 @@ $('stop').addEventListener('click', async () => {
   }
 });
 
-$('views').addEventListener('toggle', () => {
-  lastFrame = '';
-  poll();
-});
+$('stop-top').addEventListener('click', () => $('stop').click());
+
+for (const button of document.querySelectorAll('.chip')) {
+  button.addEventListener('click', () => {
+    layout = button.dataset.layout;
+    applyLayout();
+  });
+}
+$('single-pick').addEventListener('change', applyLayout);
 
 choosePlace('room');
-poll();
+applyLayout();
 startPolling();
