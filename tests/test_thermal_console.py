@@ -120,6 +120,35 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(watch.stopping())
 
 
+class UnsupportedFieldTests(unittest.TestCase):
+    """A field that reaches no working code is refused, not accepted and dropped.
+
+    `bringup` has no --route or --previous and `run_bringup` reads neither, so
+    anything sent for them would be taken and silently ignored. A silent no-op
+    that looks wired from the outside is worse than a missing feature.
+    """
+
+    def test_a_route_is_refused_rather_than_ignored(self):
+        with self.assertRaises(ValueError) as caught:
+            Settings.from_request({"place": "room", "route": "runs/old/route.json"})
+        self.assertIn("repeat visit", str(caught.exception))
+
+    def test_a_previous_run_is_refused_rather_than_ignored(self):
+        with self.assertRaises(ValueError):
+            Settings.from_request({"place": "room", "previous": "runs/old"})
+
+    def test_an_empty_value_is_not_an_error(self):
+        """The page sends neither; an empty string must not trip this."""
+        settings = Settings.from_request({"place": "room", "route": "", "previous": ""})
+        self.assertEqual(settings.place, "room")
+
+    def test_the_page_offers_no_control_for_either(self):
+        """If this ever fails, the refusal above has become reachable from the UI."""
+        page = Path("thermal/web/index.html").read_text()
+        self.assertNotIn('id="route"', page)
+        self.assertNotIn('id="previous"', page)
+
+
 class RememberedSettingsTests(unittest.TestCase):
     """Settings outlive a run, and a password never joins them."""
 

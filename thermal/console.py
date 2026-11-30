@@ -89,6 +89,16 @@ class Settings:
             except (TypeError, ValueError):
                 return default
 
+        # route and previous reach no working code: `bringup` has no --route or
+        # --previous and `run_bringup` reads neither, so anything sent here
+        # would be accepted and then silently ignored. Refusing is the honest
+        # answer until a repeat visit is actually startable from the page.
+        for unsupported in ("route", "previous"):
+            if data.get(unsupported):
+                raise ValueError(
+                    f"{unsupported} is not supported yet: a repeat visit cannot be "
+                    f"started from this page. Use the launcher's third choice.")
+
         return cls(
             place=text("place", "room", {"room", "tunnel", "demo"}),
             host=text("host", "192.168.80.3"),
