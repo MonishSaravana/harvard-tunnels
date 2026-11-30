@@ -319,8 +319,11 @@ body.running #setup h2 { margin-bottom: 11px; }
   padding: 11px 12px;
   font: 11.5px/1.55 var(--mono);
   color: var(--muted);
-  white-space: pre-wrap;
-  word-break: break-word;
+  /* Not pre-wrap: the transcript's findings table is column-aligned and its
+     rules are a run of dashes, both of which wrapping destroys. Long lines
+     scroll sideways instead, which is what a transcript wants. */
+  white-space: pre;
+  overflow-x: auto;
 }
 
 /* ---------- result ---------- */
