@@ -164,9 +164,35 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   height: 24px; border-radius: 6px; background: var(--raised);
   border: 1px solid var(--line-strong); color: var(--text); font-size: 11px; padding: 0 6px;
 }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.grid.one { grid-template-columns: 1fr; }
-@media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+/* Not four equal cards: these are four views of one scene, not unrelated
+   widgets, and the overlay is the one an operator actually reads. It takes two
+   thirds; the three that answer "is the overlay lying to me" sit beside it. */
+.grid {
+  display: grid; gap: 8px;
+  grid-template-columns: 2fr minmax(0, 1fr);
+  grid-template-areas: "overlay visual" "overlay thermal" "overlay depth";
+}
+.cell[data-view="overlay"] { grid-area: overlay; }
+.cell[data-view="visual"]  { grid-area: visual; }
+.cell[data-view="thermal"] { grid-area: thermal; }
+.cell[data-view="depth"]   { grid-area: depth; }
+/* The lead cell fills the height the stack beside it sets, rather than keeping
+   its own ratio and leaving a void under its caption. The frame is centred in
+   it, so a wide frame gets a band above and below — that is the frame's shape
+   showing, not empty panel. */
+.cell[data-view="overlay"] { display: flex; flex-direction: column; }
+.cell[data-view="overlay"] .shot { aspect-ratio: auto; flex: 1; min-height: 190px; }
+
+/* One large, and narrow screens: plain stack, every cell back to its own ratio. */
+.grid.one, .grid.cloudy { grid-template-columns: 1fr; grid-template-areas: none; }
+.grid.one .cell, .grid.cloudy .cell { grid-area: auto; }
+.grid.one .cell[data-view="overlay"] .shot,
+.grid.cloudy .cell[data-view="overlay"] .shot { aspect-ratio: 4 / 3; flex: none; }
+@media (max-width: 700px) {
+  .grid { grid-template-columns: 1fr; grid-template-areas: none; }
+  .grid .cell { grid-area: auto; }
+  .grid .cell[data-view="overlay"] .shot { aspect-ratio: 4 / 3; flex: none; }
+}
 .cell { margin: 0; background: var(--canvas); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; min-width: 0; }
 .shot { position: relative; aspect-ratio: 4 / 3; display: grid; place-items: center; background: #000; }
 .shot img, .shot canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
