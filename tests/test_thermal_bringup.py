@@ -185,6 +185,50 @@ class BringUpTests(unittest.TestCase):
             self.assertIn("both byte orders look possible", self._console(folder))
             self.assertTrue(source.swap_bytes, "an undecided probe changed the assumption")
 
+    # -- what the datasheet settles --------------------------------------
+
+    def test_the_field_of_view_is_the_published_one(self):
+        """A guard, because this was wrong by more than a factor of two.
+
+        It was carried as a flagged assumption of 32 degrees until the Spot
+        CAM+IR datasheet was read, which states 69 x 56 for the IR camera. The
+        number sets the focal length every projection uses, so getting it wrong
+        pulled everything off-centre towards the middle of the frame: a region
+        at the edge, 5 m out, was placed 1.4 m off-axis instead of 3.4 m.
+
+        The vertical check is the one that confirms the pair is self-consistent:
+        square pixels at 640x512 turn 69 across into 57.6 down, against the 56
+        the datasheet states.
+        """
+        from thermal.sensor import (SPOT_CAM_IR_HEIGHT, SPOT_CAM_IR_HFOV_DEG,
+                                    SPOT_CAM_IR_VFOV_DEG, SPOT_CAM_IR_WIDTH)
+        self.assertEqual(SPOT_CAM_IR_HFOV_DEG, 69.0)
+        implied = np.degrees(2 * np.arctan(
+            np.tan(np.radians(SPOT_CAM_IR_HFOV_DEG) / 2)
+            * SPOT_CAM_IR_HEIGHT / SPOT_CAM_IR_WIDTH))
+        self.assertAlmostEqual(implied, SPOT_CAM_IR_VFOV_DEG, delta=2.0)
+
+    def test_a_decode_outside_the_cameras_own_range_is_refused(self):
+        """The hard half of the byte-order test, from the camera's own limits.
+
+        Looking like a room is a judgement about what is in front of the lens.
+        Falling inside -40 to +550 C is a fact about the camera, and a buffer
+        read the wrong way round leaves it immediately.
+        """
+        from thermal.spot_source import _room_like, _within_sensor_range
+        room = np.full((64, 64), 21.0)
+        self.assertTrue(_within_sensor_range(room))
+        self.assertTrue(_room_like(room))
+
+        # A median that still reads as room temperature cannot rescue a frame
+        # whose tails are nowhere the sensor can reach.
+        scrambled = room.copy()
+        scrambled[:, :32] = -3000.0
+        scrambled[:, 32:] = 3040.0
+        self.assertAlmostEqual(float(np.median(scrambled)), 20.0, delta=40.0)
+        self.assertFalse(_within_sensor_range(scrambled))
+        self.assertFalse(_room_like(scrambled))
+
     # -- degrading instead of stopping -----------------------------------
 
     def test_a_room_with_no_tag_still_gets_a_map_with_findings_on_it(self):

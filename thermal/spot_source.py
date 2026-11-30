@@ -40,7 +40,8 @@ import numpy as np
 from scope.data import Intrinsics
 
 from .frames import CELSIUS, RELATIVE, FiducialSighting, InspectionFrame, ThermalFrame
-from .sensor import SPOT_CAM_IR_HEIGHT, SPOT_CAM_IR_HFOV_DEG, SPOT_CAM_IR_WIDTH
+from .sensor import (SPOT_CAM_IR_HEIGHT, SPOT_CAM_IR_HFOV_DEG,
+                     SPOT_CAM_IR_SCENE_C, SPOT_CAM_IR_WIDTH)
 
 IR_CAMERA = "ir"
 IR_PTZ = "ir"
@@ -74,7 +75,9 @@ class ThermalLimits:
     the right numbers are the ones measured in the tunnel.
     """
 
-    payload_c: float = 42.0       # Spot CAM+IR is rated to 45 C
+    # The datasheet gives the payload an operating range of -20 to 45 C, so 42
+    # leaves three degrees of margin. It is usually what stops a run.
+    payload_c: float = 42.0
     battery_c: float = 52.0       # Spot is rated to 45 or 55 C depending on the source
     motor_c: float = 85.0
     ambient_c: float = 44.0       # measured by the payload's own thermometers
@@ -319,10 +322,31 @@ class ByteOrderProbe:
 # scrambled one, not just reject the absurd.
 ROOM_LIKE_MEDIAN_C = (-20.0, 80.0)
 ROOM_LIKE_SPREAD_C = 400.0
+# What fraction of a frame may fall outside the camera's own stated scene range
+# before the decode is impossible rather than merely odd. A few pixels can sit
+# out there from noise at the extremes; a tenth of the frame cannot.
+OUT_OF_RANGE_FRACTION = 0.10
+
+
+def _within_sensor_range(values: np.ndarray) -> bool:
+    """Whether these numbers are ones this camera could have produced at all.
+
+    The datasheet gives the IR scene temperature range as -40 to +160 C in high
+    gain and -40 to +550 C in low gain. Nothing outside the wider of those is a
+    reading; it is a misinterpreted buffer. This is a harder test than looking
+    room-like, because it rests on the camera's own published limits rather than
+    on an assumption about what is in front of it, and it is what separates a
+    byte order that is wrong from one that is merely unusual.
+    """
+    low, high = SPOT_CAM_IR_SCENE_C
+    outside = float(np.mean((values < low) | (values > high)))
+    return outside <= OUT_OF_RANGE_FRACTION
 
 
 def _room_like(values: np.ndarray) -> bool:
     """Whether this could be a thermal image of a room someone is standing in."""
+    if not _within_sensor_range(values):
+        return False
     low, high = ROOM_LIKE_MEDIAN_C
     median = float(np.median(values))
     spread = float(np.percentile(values, 99.0) - np.percentile(values, 1.0))

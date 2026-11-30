@@ -101,6 +101,34 @@ unanswered reading is not a safe one.
 | `--frames` | 36 | About 0.6 s each to render. |
 | `--realistic` | off | Blur and roughen the frames towards what a real array gives. The fixture is flat boxes, so without this its edges are sharper than any lens produces. |
 
+## What the payload's own datasheet says
+
+These are measured values from Boston Dynamics' Spot CAM+IR datasheet, not
+assumptions, and the code now uses them.
+
+| | |
+| --- | --- |
+| IR field of view | 69 x 56 degrees |
+| IR resolution | 640 x 512 |
+| IR frame rate | 7.5 Hz |
+| Scene temperature range | -40 to +160 C high gain, -40 to +550 C low gain |
+| Radiometric accuracy | +/- 5 C |
+| Payload operating temperature | -20 to 45 C |
+| PTZ pointing accuracy | 2 degrees |
+| PTZ tilt range | -30 to 270 degrees |
+
+The field of view was carried as a flagged assumption of 32 degrees until the
+datasheet was read. That was wrong by more than a factor of two, and it set the
+focal length every projection used: a hot region at the edge of the frame 5 m
+away was being placed 1.4 m off the camera axis when the truth is 3.4 m.
+Everything off-centre was pulled towards the middle. Fixed.
+
+Two consequences worth knowing. The IR lens is nearly as wide as the depth
+camera, so the thermal view covers most of what the robot sees rather than a
+narrow cone in the middle; aiming matters less than it appeared to. And a
+target stays in frame far longer, which is why findings are now fused from many
+more viewpoints.
+
 ## What no flag will fix
 
 - **The thermal-to-depth offset.** The two cameras are treated as sharing an
