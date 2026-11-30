@@ -55,13 +55,38 @@ echo "  3  Repeat visit   measure against a route saved on an earlier run."
 echo "  4  Show me first  no robot at all. Renders a simulated room and writes the"
 echo "                    same pictures a real run writes, so you can see the output"
 echo "                    before you need it."
+echo "  5  Open the page  a browser console on this laptop: the same choices as"
+echo "                    buttons, the knobs with a note on each, and the numbers"
+echo "                    worth watching while it runs. It reads only, like this."
 echo
-read -r "choice?Press Return for a room, or 2 / 3 / 4: "
+read -r "choice?Press Return for a room, or 2 / 3 / 4 / 5: "
 echo
 
 # 3. The offline demo touches nothing and needs no robot, so it runs here.
 if [[ "$choice" == "4" ]]; then
     "$python" -m thermal demo --place room ${=THERMAL_ARGS:-}
+    exit_code=$?
+    pause
+    exit $exit_code
+fi
+
+# 3b. The browser console. It decides for itself whether a robot is involved, so
+# it is started before the reachability check: the offline demo is one of its
+# choices and needs no robot. The password is saved first all the same, because
+# a prompt that appears in this window while you are looking at the page is a
+# prompt nobody sees.
+if [[ "$choice" == "5" ]]; then
+    if ! security find-generic-password -s "$service" -a "$user_name" >/dev/null 2>&1; then
+        echo "Save the Spot password for '$user_name' once, so the page does not have to ask."
+        echo "It goes in your macOS Keychain, not in any file. Press Return to skip if you"
+        echo "only want the offline demo."
+        security add-generic-password -s "$service" -a "$user_name" -w || true
+    fi
+    echo
+    echo "Opening the console. This window keeps it running: closing it closes the page."
+    echo "Neither this window nor the page is an E-stop. The tablet keeps that."
+    echo
+    "$python" -m thermal console
     exit_code=$?
     pause
     exit $exit_code
