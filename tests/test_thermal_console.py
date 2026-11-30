@@ -220,6 +220,24 @@ class ServerTests(unittest.TestCase):
     def test_an_unknown_view_is_refused(self):
         self.assertEqual(self.get("/api/view/everything.jpg")[0], 404)
 
+    def test_every_panel_on_the_page_has_an_endpoint(self):
+        """A panel the server cannot fill is a panel that renders as broken."""
+        page = Path("thermal/web/index.html").read_text()
+        for kind in ("visual", "thermal", "overlay", "depth"):
+            self.assertIn(f'data-view="{kind}"', page)
+            # 404 because no frame has been captured, not 400 for an unknown view.
+            self.assertEqual(self.get(f"/api/view/{kind}.jpg")[0], 404)
+
+    def test_the_cloud_starts_empty_and_still_answers(self):
+        status, body = self.get("/api/cloud")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["points"], [])
+        self.assertEqual(payload["route"], [])
+
+    def test_the_cloud_needs_the_token(self):
+        self.assertEqual(self.get("/api/cloud", token=False)[0], 403)
+
     def test_state_starts_empty_and_says_so(self):
         _status, body = self.get("/api/state")
         state = json.loads(body)

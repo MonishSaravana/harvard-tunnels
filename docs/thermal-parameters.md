@@ -107,6 +107,14 @@ unanswered reading is not a safe one.
   optical centre. They do not. Until that extrinsic is measured, a finding's 3D
   position carries an unknown offset of the order of the distance between the
   cameras, and the route-relative address is the one to trust.
+
+  This one may not need a calibration rig at all. `spot_cam/camera.proto`
+  can report each camera's parent frame, its transform from that frame, and its
+  real focal length, which are the measured versions of both numbers this
+  pipeline assumes. Whether a given payload fills those fields in is a firmware
+  question nobody here has answered, so every bring-up now asks and writes the
+  answer into `diagnostics.json` under `camera_geometry`. Nothing uses it yet.
+  Check that field after the first real session.
 - **Emissivity.** Bare metal reads far colder than it is; a polished surface
   facing something hot reads hot while being at ambient. No threshold separates
   those from a real finding. Parallax between viewpoints would; it is not

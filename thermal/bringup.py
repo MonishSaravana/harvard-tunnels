@@ -351,6 +351,43 @@ def check_the_payload(session: BringUp, source) -> None:
 # -- the run ------------------------------------------------------------------
 
 
+def record_camera_geometry(session: BringUp, source) -> None:
+    """Ask the payload where its cameras are, and write down the answer.
+
+    This is the only stage here that exists for later rather than for today.
+    Two numbers the pipeline currently assumes - the IR field of view, and the
+    offset between the thermal and depth cameras - are things the payload may
+    simply report. If it does, the biggest caveat on every finding's position
+    stops being a caveat. Nothing downstream uses it yet; a first session is
+    the wrong moment to start trusting a transform nobody has checked.
+
+    So: read it, keep it, change nothing.
+    """
+    from .spot_source import camera_geometry
+
+    def read():
+        cameras = camera_geometry(source.media_log)
+        session.notes["camera_geometry"] = cameras
+        named = [c["name"] for c in cameras]
+        with_pose = [c["name"] for c in cameras if c["base_tform_sensor"]]
+        with_lens = [c["name"] for c in cameras if c["intrinsics"]]
+        if not cameras:
+            raise RuntimeError("the payload listed no cameras")
+        detail = f"{len(cameras)} cameras ({', '.join(named)})"
+        if with_pose:
+            detail += f"; {len(with_pose)} report where they sit"
+        if with_lens:
+            detail += f"; {len(with_lens)} report their lens"
+        if not with_pose:
+            detail += "; none report a position, so the camera offset stays assumed"
+        return detail
+    session.record("what the payload says about its cameras", read,
+                   consequence="nothing today depends on it. It would have told us "
+                               "whether the thermal-to-depth offset can be measured "
+                               "instead of assumed.",
+                   optional=True)
+
+
 def capture_run(session: BringUp, source, frames: int, period: float, chunk: int = 0,
                 args=None):
     """Capture a short run, printing as it goes so a stall is obvious.
@@ -674,6 +711,7 @@ def run_bringup(args, watch: Watch | None = None) -> int:
             return 1
         settle_byte_order(session, source)
         check_the_payload(session, source)
+        record_camera_geometry(session, source)
 
         frames = capture_run(session, source, args.frames, args.period,
                              chunk=getattr(args, "chunk", 0), args=args)

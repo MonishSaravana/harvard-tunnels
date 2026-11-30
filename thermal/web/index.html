@@ -21,6 +21,15 @@
   <section class="panel" id="setup">
     <h2>Start a run</h2>
 
+    <!-- Shown instead of the form once a run is going, so the cameras get the
+         width. Nothing on the form can be changed mid-run anyway. -->
+    <div id="running-summary" hidden>
+      <div class="sumline"><span id="sum-place"></span><span class="muted" id="sum-knobs"></span></div>
+      <button id="stop-top" class="danger">End the run</button>
+      <p class="estop">This page cannot stop the robot. <b>End the run</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
+    </div>
+
+    <div id="setup-form">
     <div class="field">
       <div class="label">Where are you?</div>
       <div class="toggle" id="place" role="radiogroup" aria-label="Where are you">
@@ -104,11 +113,11 @@
     </div>
     <p class="explain" id="go-note">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
     <p class="estop">This page cannot stop the robot. <b>End the run</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
+    </div>
   </section>
 
   <!-- ---------- live ---------- -->
   <section class="panel" id="live">
-    <h2>While it runs</h2>
 
     <div class="numbers">
       <div class="num"><div class="n" id="n-captures">&mdash;</div><div class="k">captures</div></div>
@@ -118,41 +127,70 @@
       <div class="num"><div class="n" id="n-battery">&mdash;</div><div class="k">battery C</div></div>
       <div class="num"><div class="n" id="n-findings">&mdash;</div><div class="k">places found</div></div>
     </div>
-    <p class="explain" id="numbers-note">Under 1 s per capture means you can walk and capture. Several seconds means use a minimum between captures and stop at points. Below about 30% with depth and hot spots will not place.</p>
-
     <div class="progress"><div class="bar-fill" id="progress"></div></div>
 
-    <details class="views" id="views">
-      <summary>What the robot sees</summary>
-      <div class="shots">
-        <figure><img id="img-visual" alt="the visual camera"><figcaption>visual</figcaption></figure>
-        <figure><img id="img-thermal" alt="the thermal camera"><figcaption>thermal</figcaption></figure>
-        <figure><img id="img-overlay" alt="thermal over visual"><figcaption>overlaid</figcaption></figure>
+    <div class="dock" id="dock">
+      <div class="dockbar">
+        <div class="label">What the robot sees</div>
+        <div class="dockopts">
+          <button type="button" class="chip on" data-layout="grid">All four</button>
+          <button type="button" class="chip" data-layout="one">One large</button>
+          <select id="single-pick" aria-label="Which view to show large">
+            <option value="overlay">thermal over visual</option>
+            <option value="visual">visual</option>
+            <option value="thermal">thermal</option>
+            <option value="depth">depth</option>
+            <option value="cloud">point cloud</option>
+          </select>
+        </div>
       </div>
-      <p class="tip">The two cameras are treated as sharing one optical centre, which is false on the robot: near things are offset, far things line up. Good enough to say &ldquo;that patch, there&rdquo;, not good enough to measure from. Findings are placed from depth, never from this.</p>
+
+      <div class="grid" id="grid">
+        <figure class="cell" data-view="visual">
+          <div class="shot"><img id="img-visual" alt="the visual camera"><span class="empty">waiting for a frame</span></div>
+          <figcaption>visual <span class="muted">what the body camera sees</span></figcaption>
+        </figure>
+        <figure class="cell" data-view="thermal">
+          <div class="shot"><img id="img-thermal" alt="the thermal camera"><span class="empty">waiting for a frame</span></div>
+          <figcaption>thermal <span class="muted" id="thermal-units">apparent temperature</span></figcaption>
+        </figure>
+        <figure class="cell" data-view="overlay">
+          <div class="shot"><img id="img-overlay" alt="thermal over visual"><span class="empty">waiting for a frame</span></div>
+          <figcaption>thermal over visual <span class="muted">near things are offset</span></figcaption>
+        </figure>
+        <figure class="cell" data-view="depth">
+          <div class="shot"><img id="img-depth" alt="the depth camera"><span class="empty">waiting for a frame</span></div>
+          <figcaption>depth <span class="muted">black is no depth, so nothing places there</span></figcaption>
+        </figure>
+        <figure class="cell" data-view="cloud" hidden>
+          <div class="shot"><canvas id="cloud" width="960" height="720"></canvas></div>
+          <figcaption>point cloud <span class="muted" id="cloud-count">the walk so far</span></figcaption>
+        </figure>
+      </div>
+      <p class="tip">The thermal and visual cameras are treated as sharing one optical centre, which is false on the robot: near things are offset, far things line up. Good enough to say &ldquo;that patch, there&rdquo;, not good enough to measure from. Findings are placed from depth, never from the overlay. The point cloud is a thinned sketch for watching, not the map &mdash; the map is in the recording.</p>
+    </div>
+
+    <details class="fold" id="fold-map" open>
+      <summary>The walk, from above</summary>
+      <canvas id="map" width="760" height="280"></canvas>
+      <p class="tip" id="map-note">A plan view, deliberately less than Rerun. The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</p>
     </details>
 
-    <div class="mapwrap">
-      <div class="label">The walk, from above</div>
-      <canvas id="map" width="760" height="300"></canvas>
-      <p class="tip" id="map-note">A plan view, deliberately less than Rerun. The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</p>
-    </div>
-
-    <div class="checklist">
-      <div class="label">Checklist</div>
+    <details class="fold" id="fold-stages">
+      <summary>Checklist <span class="count" id="stage-count"></span></summary>
       <ul id="stages"><li class="none">nothing yet</li></ul>
-    </div>
+    </details>
 
-    <details class="log">
+    <details class="fold" id="fold-log">
       <summary>Transcript</summary>
       <pre id="transcript"></pre>
     </details>
 
-    <div id="result" hidden>
-      <div class="label">What it wrote</div>
+    <details class="fold" id="fold-result" hidden open>
+      <summary>What it wrote</summary>
       <ul id="files"></ul>
       <p class="tip" id="rerun-note"></p>
-    </div>
+    </details>
   </section>
 
 </main>

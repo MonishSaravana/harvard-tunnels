@@ -755,3 +755,54 @@ class SpotThermalSource:
                 "abort_reason": self.abort_reason,
 
                 "warnings": list(dict.fromkeys(self.warnings))}
+
+
+def _pose_dict(pose) -> dict:
+    """An SE3Pose as plain numbers, for writing down."""
+    return {"position_m": {"x": pose.position.x, "y": pose.position.y, "z": pose.position.z},
+            "rotation": {"w": pose.rotation.w, "x": pose.rotation.x,
+                         "y": pose.rotation.y, "z": pose.rotation.z}}
+
+
+def camera_geometry(media_log) -> list[dict]:
+    """What the payload says about where its cameras are and what they see.
+
+    `spot_cam/camera.proto` gives, per camera, a resolution, a parent frame that
+    appears in the payload registration service's frame tree, the transform from
+    that frame to the sensor, and pinhole intrinsics with four radial distortion
+    terms.
+
+    Both of this project's standing assumptions about the IR camera are
+    answerable from that message. The field of view is currently taken from the
+    published lens description; `focal_length` is the measured version. The
+    position relative to the depth camera is currently assumed to be zero, which
+    is why a finding's 3D position carries an unknown offset; `base_frame_name`
+    with `base_tform_sensor`, chained through the robot's frame tree, is the
+    measured version.
+
+    Whether this payload populates those fields is a question about firmware,
+    not about the proto, and it has never been checked against hardware. So this
+    reads them, writes down whatever comes back, and leaves the pipeline alone.
+    Using them is a change worth making deliberately, against a recording, not
+    on the day.
+    """
+    cameras = []
+    for camera in media_log.list_cameras():
+        entry = {"name": camera.name,
+                 "resolution": {"width": int(camera.resolution.x),
+                                "height": int(camera.resolution.y)},
+                 "base_frame_name": camera.base_frame_name or None,
+                 "base_tform_sensor": None,
+                 "intrinsics": None}
+        if camera.HasField("base_tform_sensor"):
+            entry["base_tform_sensor"] = _pose_dict(camera.base_tform_sensor)
+        if camera.WhichOneof("intrinsics") == "pinhole":
+            pinhole = camera.pinhole
+            entry["intrinsics"] = {
+                "focal_length_px": {"x": pinhole.focal_length.x, "y": pinhole.focal_length.y},
+                "center_point_px": {"x": pinhole.center_point.x, "y": pinhole.center_point.y},
+                "radial_distortion": [pinhole.k1, pinhole.k2, pinhole.k3, pinhole.k4]}
+        elif camera.WhichOneof("intrinsics") == "spherical":
+            entry["intrinsics"] = {"spherical": True}
+        cameras.append(entry)
+    return cameras

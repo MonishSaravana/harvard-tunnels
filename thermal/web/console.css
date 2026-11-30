@@ -198,32 +198,59 @@ button:disabled { opacity: 0.45; cursor: default; }
 .progress { height: 3px; background: var(--line); border-radius: 2px; margin: 14px 0 4px; overflow: hidden; }
 .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease; }
 
-/* ---------- camera views ---------- */
-.views { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 13px; }
-.views > summary {
+/* ---------- the camera dock ---------- */
+.dock { margin-top: 15px; }
+.dockbar { display: flex; align-items: center; gap: 12px; margin-bottom: 9px; flex-wrap: wrap; }
+.dockbar .label { margin: 0; }
+.dockopts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.chip {
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 4px 10px;
   cursor: pointer;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--subtle);
-  font-weight: 600;
-  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
 }
-.views > summary::-webkit-details-marker { display: none; }
-.views > summary::before { content: "▸ "; }
-.views[open] > summary::before { content: "▾ "; }
-.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; }
-.shots figure { margin: 0; }
-.shots img {
+.chip:hover { background: var(--hover); color: var(--text); }
+.chip.on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+#single-pick { width: auto; padding: 4px 8px; font-size: 12px; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid.one { grid-template-columns: 1fr; }
+.cell { margin: 0; min-width: 0; }
+.cell[hidden] { display: none; }
+.shot {
+  position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
-  object-fit: contain;
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  overflow: hidden;
+}
+.shot img, .shot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
 }
-.shots figcaption { color: var(--subtle); font-size: 11px; margin-top: 5px; }
+.shot img[hidden] { display: none; }
+.shot .empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--subtle);
+  font-size: 12px;
+  pointer-events: none;
+}
+.shot.filled .empty { display: none; }
+.cell figcaption { color: var(--text); font-size: 11.5px; margin-top: 6px; }
+.cell figcaption .muted { font-size: 11px; }
 
 /* ---------- map ---------- */
 .mapwrap { margin-top: 18px; }
@@ -256,9 +283,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stage-detail { color: var(--subtle); font-size: 12px; }
 .stage-consequence { color: var(--error); font-size: 11.5px; display: block; }
 
-/* ---------- transcript ---------- */
-.log { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 13px; }
-.log > summary {
+/* ---------- folds: everything that is not a camera ---------- */
+.fold { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 12px; }
+.fold > summary {
   cursor: pointer;
   font-size: 11px;
   text-transform: uppercase;
@@ -267,9 +294,21 @@ button:disabled { opacity: 0.45; cursor: default; }
   font-weight: 600;
   list-style: none;
 }
-.log > summary::-webkit-details-marker { display: none; }
-.log > summary::before { content: "▸ "; }
-.log[open] > summary::before { content: "▾ "; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸ "; }
+.fold[open] > summary::before { content: "▾ "; }
+.fold > summary .count { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.fold #map, .fold #stages, .fold #files, .fold #transcript { margin-top: 11px; }
+
+/* ---------- the compact bar shown while a run is going ---------- */
+#running-summary .sumline { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; }
+#running-summary .sumline span:first-child { font-weight: 600; }
+#running-summary .muted { font-size: 12px; }
+#stop-top { width: 100%; }
+body.running main { grid-template-columns: minmax(0, 1fr); }
+body.running #setup { padding: 13px 15px 14px; }
+body.running #setup h2 { margin-bottom: 11px; }
+
 #transcript {
   margin: 11px 0 0;
   max-height: 300px;

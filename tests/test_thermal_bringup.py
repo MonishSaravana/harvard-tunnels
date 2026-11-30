@@ -258,6 +258,44 @@ class BringUpTests(unittest.TestCase):
         folder, _ = self._run(extra=["--tunnel"])
         self.assertEqual(self._diagnostics(folder)["arguments"]["room"], False)
 
+    # -- the geometry the payload may already know -----------------------
+
+    def test_what_the_payload_says_about_its_cameras_is_written_down(self):
+        """The one stage that exists for later rather than for today.
+
+        `spot_cam/camera.proto` can report a camera's parent frame, its
+        transform from that frame, and its real focal length. Those are the
+        measured versions of the two numbers this pipeline assumes. Whether a
+        given payload fills them in is a firmware question nobody has answered,
+        so the session reads them and keeps them.
+        """
+        from bosdyn.api.spot_cam import camera_pb2
+
+        class Listing(StubMediaLog):
+            def list_cameras(self):
+                camera = camera_pb2.Camera(name="ir", base_frame_name="spot_cam")
+                camera.resolution.x, camera.resolution.y = 640, 512
+                camera.base_tform_sensor.position.x = 0.04
+                camera.base_tform_sensor.rotation.w = 1.0
+                camera.pinhole.focal_length.x = 1114.0
+                camera.pinhole.focal_length.y = 1114.0
+                return [camera]
+
+        folder, _ = self._run(source=_source(Listing()), expect=0)
+        cameras = self._diagnostics(folder)["camera_geometry"]
+        self.assertEqual(cameras[0]["name"], "ir")
+        self.assertEqual(cameras[0]["base_frame_name"], "spot_cam")
+        self.assertAlmostEqual(cameras[0]["base_tform_sensor"]["position_m"]["x"], 0.04)
+        self.assertAlmostEqual(cameras[0]["intrinsics"]["focal_length_px"]["x"], 1114.0)
+        self.assertIn("report where they sit", self._console(folder))
+
+    def test_a_payload_that_will_not_list_its_cameras_is_not_a_failure(self):
+        """Firmware that does not answer is the expected case, not a fault."""
+        folder, _ = self._run(expect=0)
+        console = self._console(folder)
+        self.assertIn("what the payload says about its cameras", console)
+        self.assertIn("absent, but not a problem", console)
+
     def test_chunks_report_what_is_found_while_the_run_is_still_going(self):
         """Half a minute of walking with nothing on screen is half a minute of
         not knowing whether any of this works, and the frames already know."""

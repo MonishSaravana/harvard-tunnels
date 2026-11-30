@@ -35,6 +35,10 @@ from .bringup import Watch
 WEB = Path(__file__).parent / "web"
 # A run is long; the browser polls slowly and the numbers still look live.
 POLL_HINT_MS = 700
+# The live point cloud is a sketch of the room, not the map. These keep it one.
+CLOUD_STRIDE = 10
+CLOUD_PER_FRAME = 420
+CLOUD_MAX = 24_000
 # Nobody should be able to ask this for an unbounded number of frames.
 LIMITS = {"frames": (1, 500), "period": (0.0, 60.0), "chunk": (0, 100),
           "delta": (0.5, 40.0), "max_payload_c": (20.0, 60.0),
@@ -153,6 +157,10 @@ class RunState:
             self.sightings = 0
             self.route_points = []
             self.finding_marks = []
+            # The walk's surfaces, thinned hard. This is a live view, not the
+            # map: the real one is built by the pipeline and written to the
+            # recording. Capped so a long run cannot grow it without bound.
+            self.cloud = []
             self.units = "celsius"
             self.frame = None
             self.frame_id = ""
@@ -191,6 +199,7 @@ class RunState:
                 "route": list(self.route_points),
                 "marks": list(self.finding_marks),
                 "frame_id": self.frame_id,
+                "cloud_points": len(self.cloud),
                 "has_frame": self.frame is not None,
                 "has_visual": self.frame is not None and self.frame.rgbd is not None,
                 "stopping": self.stop_requested,
@@ -260,6 +269,38 @@ class ConsoleWatch(Watch):
             position = frame.thermal.T_world_camera[:3, 3]
             self.state.route_points.append([round(float(position[0]), 3),
                                             round(float(position[1]), 3)])
+        self._add_to_cloud(frame)
+
+    def _add_to_cloud(self, frame) -> None:
+        """A thinned sample of this frame's surfaces, in world coordinates.
+
+        Every frame contributes a few hundred points at most and the total is
+        capped, so the browser is drawing a sketch of the room rather than the
+        map. The map itself is the pipeline's, and is written to the recording.
+        """
+        if frame.rgbd is None:
+            return
+        try:
+            import numpy as np
+            from scope.data import camera_to_world, project_depth
+            points, colours, _z = project_depth(frame.rgbd, stride=CLOUD_STRIDE)
+            if not len(points):
+                return
+            if len(points) > CLOUD_PER_FRAME:
+                keep = np.linspace(0, len(points) - 1, CLOUD_PER_FRAME).astype(int)
+                points, colours = points[keep], colours[keep]
+            world = camera_to_world(points, frame.rgbd.T_world_camera)
+            fresh = [[round(float(x), 2), round(float(y), 2), round(float(z), 2),
+                      int(r), int(g), int(b)]
+                     for (x, y, z), (r, g, b) in zip(world, colours)]
+        except Exception:                      # noqa: BLE001 - a sketch never stops a run
+            return
+        with self.state.lock:
+            self.state.cloud.extend(fresh)
+            if len(self.state.cloud) > CLOUD_MAX:
+                # Thin the whole thing rather than dropping the start, so the
+                # room does not lose the part that was walked first.
+                self.state.cloud = self.state.cloud[::2]
 
     def findings(self, run) -> None:
         marks = []
@@ -311,6 +352,19 @@ def render_view(frame, kind: str) -> bytes | None:
         return None
     if kind == "visual":
         return _jpeg(frame.rgbd.rgb)
+    if kind == "depth":
+        # Near is bright. Pixels with no depth stay black, which is the thing
+        # worth seeing: they are where a finding cannot be placed.
+        depth = frame.rgbd.depth_m
+        usable = np.isfinite(depth) & (depth > 0)
+        if not usable.any():
+            return _jpeg(np.zeros(depth.shape + (3,), dtype=np.uint8))
+        near, far = float(np.percentile(depth[usable], 2)), float(np.percentile(depth[usable], 98))
+        scaled = np.clip((depth - near) / max(far - near, 1e-6), 0.0, 1.0)
+        import matplotlib
+        painted = matplotlib.colormaps["viridis"](1.0 - scaled)[..., :3]
+        painted[~usable] = 0.0
+        return _jpeg((painted * 255).astype(np.uint8))
     if kind == "overlay":
         blended, _box = thermal_over_visual(values, thermal.intrinsics,
                                             frame.rgbd.rgb, frame.rgbd.intrinsics,
@@ -514,9 +568,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Invalid local session"})
         if path == "/api/state":
             return self._json(200, self.console.state.snapshot())
+        if path == "/api/cloud":
+            # Fetched only while the panel is open, and separately from the
+            # state poll, because it is much the largest thing served here.
+            with self.console.state.lock:
+                cloud = list(self.console.state.cloud)
+                route = list(self.console.state.route_points)
+            return self._json(200, {"points": cloud, "route": route})
         if path.startswith("/api/view/"):
             kind = path.rsplit("/", 1)[-1].removesuffix(".jpg")
-            if kind not in ("visual", "thermal", "overlay"):
+            if kind not in ("visual", "thermal", "overlay", "depth"):
                 return self._json(404, {"error": "Not found"})
             with self.console.state.lock:
                 frame = self.console.state.frame
