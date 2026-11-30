@@ -1,0 +1,17 @@
+# What the thermal inspection application imports. The console's wider list
+# (PySide6, OpenCV, scikit-image, torch) is not here: nothing in thermal/ or in
+# the scope/ modules it uses reaches those paths.
+bosdyn-client==5.2.0
+numpy>=2,<3
+scipy>=1.15
+Pillow>=12
+matplotlib>=3.10
+rerun-sdk>=0.38,<0.39
+
+# Not installed, and not needed by anything tested here:
+#   opencv-contrib-python  scope/spot_live_source.py imports cv2 lazily to
+#     undistort a fisheye RGB-D pair, only when a live Spot camera reports
+#     distortion coefficients. Never reached offline. If a hardware run raises
+#     ModuleNotFoundError: cv2, install it.
+#   scikit-image           scope/mapping.py imports it inside VoxelMap.mesh(),
+#     which this application never calls.
