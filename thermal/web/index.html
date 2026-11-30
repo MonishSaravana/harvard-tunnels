@@ -126,6 +126,27 @@
       <p class="estop">This page cannot stop the robot, and it never moves it. <b>End recording</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
     </div>
 
+    <!-- Driving. Present only on the entry point that can move the robot. -->
+    <div class="drive" id="drive" hidden>
+      <div class="label">Driving <span class="muted" id="drive-state">not connected</span></div>
+      <div class="keypad" id="keypad" aria-hidden="true">
+        <span class="key" data-key="w">W</span>
+        <span class="key" data-key="a">A</span>
+        <span class="key" data-key="s">S</span>
+        <span class="key" data-key="d">D</span>
+      </div>
+      <div class="row">
+        <button id="drive-arm" class="primary small">Arm driving</button>
+        <button id="drive-disarm" class="danger small" hidden>Lock driving</button>
+      </div>
+      <div class="row speedrow">
+        <label for="drive-speed">Speed limit</label>
+        <input type="range" id="drive-speed" min="5" max="35" step="1" value="20">
+        <span class="unit" id="drive-speed-label">0.20 m/s</span>
+      </div>
+      <p class="tip" id="drive-note">W A S D or the arrow keys. Commands expire 0.35 s after they are sent, so Spot stops on its own if this laptop does. The class E-stop is the launcher's window, not this page.</p>
+    </div>
+
     <!-- The numbers stay put whether or not a run is going. -->
     <div class="numbers">
       <div class="num"><div class="n" id="n-captures">&mdash;</div><div class="k">captures</div></div>

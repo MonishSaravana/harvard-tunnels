@@ -134,12 +134,33 @@ class WordingTests(unittest.TestCase):
         # reaches the operator is spread across both files.
         self.copy = self.page + Path("thermal/web/console.js").read_text()
 
-    def test_the_button_is_not_called_a_stop(self):
+    def test_no_control_on_the_page_is_labelled_an_estop(self):
+        """What matters is what a *control* claims, not how often the word appears.
+
+        An earlier version of this test kept a list of approved sentences and
+        asserted the word "E-stop" appeared nowhere else. That punished adding
+        honest safety wording: it failed the first time a line was added saying
+        the E-stop is the launcher's window. The question worth asking is
+        narrower and does not rot — does anything clickable call itself one?
+        """
+        import re
+        labels = re.findall(r"<button[^>]*>(.*?)</button>", self.page, re.S | re.I)
+        self.assertTrue(labels, "no buttons found; the parse is wrong")
+        for label in labels:
+            text = re.sub(r"<[^>]+>", "", label).strip().lower()
+            self.assertNotIn("e-stop", text, f"a control calls itself an E-stop: {text!r}")
+            self.assertNotEqual(text, "stop", "a bare Stop button reads as an E-stop")
         self.assertIn("End recording", self.page)
-        self.assertNotIn(">Stop<", self.page)
-        self.assertNotIn("E-STOP", self.page.upper().replace("E-STOP IS ON THE TABLET", "")
-                         .replace("NO LEASE, NO E-STOP", "")
-                         .replace("THIS PAGE CANNOT STOP THE ROBOT", ""))
+
+    def test_every_mention_of_the_estop_puts_it_somewhere_else(self):
+        """The page may name the E-stop, but only to say where it actually is."""
+        import re
+        for sentence in re.findall(r"[^.>]*e-stop[^.<]*", self.page, re.I):
+            lowered = sentence.lower()
+            self.assertTrue(
+                any(where in lowered for where in
+                    ("tablet", "launcher", "no lease", "not this page")),
+                f"a mention of the E-stop that does not say where it is: {sentence!r}")
 
     def test_the_buttons_say_recording_rather_than_running(self):
         """"Start the run" can be read as "start moving", next to a robot.

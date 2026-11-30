@@ -81,11 +81,12 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover
 ```
 
-304 tests, all offline, no robot and no network. They take two to four minutes, most of it
+315 tests, all offline, no robot and no network. They take two to four minutes, most of it
 rendering synthetic frames. Some of them print `FAIL` lines from the bring-up transcript as they
-exercise its failure paths; the line that matters is `OK` at the end. Eleven of them drive the
-console over a real socket on the loopback interface; where binding a local port is not allowed
-they skip as a group and the run reports 293 instead.
+exercise its failure paths; the line that matters is `OK` at the end. Two groups of them drive
+the console over a real socket on the loopback interface, one for recording and one for
+driving; where binding a local port is not allowed they skip as groups and the run reports
+294 instead.
 
 ## Running it
 
@@ -167,7 +168,7 @@ thermal/   the application: scene fixtures, detection, placement, addressing,
            comparison, report, the live Spot source, the browser console and
            the page it serves (thermal/web/), and the command line
 scope/     nine modules copied from the SCOPE console and used as a library
-tests/     304 tests, offline
+tests/     315 tests, offline
 docs/      the plan, the bring-up crib sheet, the hardware checklist, the
            parameters, and the console's design notes
 ```

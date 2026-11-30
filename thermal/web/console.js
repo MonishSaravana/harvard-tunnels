@@ -574,6 +574,139 @@ for (const button of document.querySelectorAll('.chip')) {
 }
 $('single-pick').addEventListener('change', applyLayout);
 
+/* ---------- driving ----------
+ *
+ * Ported from the SCOPE console's key handling, which has been used on a
+ * robot. The parts that matter are not the key map but the five ways movement
+ * is given up without the operator saying so: a key released, the window
+ * losing focus, the tab being hidden, the page going away, and the repeat
+ * stopping. Each of those ends with the robot being told, not merely with this
+ * page forgetting.
+ */
+
+const DRIVING = document.body.dataset.drive === '1';
+const held = new Set();
+let driveState = null;
+
+function keyName(event) {
+  const key = event.key.toLowerCase();
+  return {arrowup: 'w', arrowleft: 'a', arrowdown: 's', arrowright: 'd'}[key]
+    || ('wasd'.includes(key) && key.length === 1 ? key : null);
+}
+
+function canDrive() {
+  return DRIVING && driveState && driveState.armed && !document.hidden
+    && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+}
+
+function paintHeld() {
+  for (const key of document.querySelectorAll('.key')) {
+    key.classList.toggle('held', held.has(key.dataset.key));
+  }
+}
+
+async function sendKeys(released = false) {
+  if (!DRIVING || !driveState?.armed) return;
+  try {
+    driveState = await api('/api/drive/keys', {keys: [...held], released});
+  } catch (error) {
+    held.clear();
+    paintHeld();
+    $('drive-state').textContent = error.message;
+    $('drive-state').className = 'muted locked';
+  }
+}
+
+function clearMovement() {
+  if (!held.size) return;
+  held.clear();
+  paintHeld();
+  sendKeys(true);
+}
+
+function drawDrive(state) {
+  if (!DRIVING) return;
+  driveState = state;
+  const label = $('drive-state');
+  label.className = 'muted' + (state.armed ? ' ready' : state.error ? ' locked' : '');
+  label.textContent = state.error ? state.error
+    : state.armed ? `armed · ${state.speed_ms.toFixed(2)} m/s`
+    : state.connected ? 'connected, locked' : 'not connected';
+  $('drive-arm').hidden = state.armed;
+  $('drive-disarm').hidden = !state.armed;
+  if (!state.armed && held.size) { held.clear(); paintHeld(); }
+}
+
+async function pollDrive() {
+  if (!DRIVING) return;
+  try {
+    drawDrive(await api('/api/drive'));
+  } catch (error) {
+    /* The state poll reports a console that has stopped answering. */
+  }
+}
+
+if (DRIVING) {
+  $('drive').hidden = false;
+
+  document.addEventListener('keydown', (event) => {
+    const key = keyName(event);
+    if (!key || !canDrive()) return;
+    event.preventDefault();
+    if (!held.has(key)) { held.add(key); paintHeld(); sendKeys(); }
+  });
+  document.addEventListener('keyup', (event) => {
+    const key = keyName(event);
+    if (!key || !held.has(key)) return;
+    event.preventDefault();
+    held.delete(key);
+    paintHeld();
+    sendKeys(true);
+  });
+  window.addEventListener('blur', clearMovement);
+  window.addEventListener('pagehide', clearMovement);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearMovement();
+  });
+
+  // Re-sending while a key is held is also how the server knows somebody is
+  // still here. Stop sending and it locks movement on its own.
+  setInterval(() => { if (held.size && canDrive()) sendKeys(); }, 100);
+  setInterval(pollDrive, 500);
+
+  $('drive-arm').addEventListener('click', async () => {
+    $('drive-arm').disabled = true;
+    try {
+      drawDrive(await api('/api/drive/arm', {}));
+    } catch (error) {
+      $('drive-state').textContent = error.message;
+      $('drive-state').className = 'muted locked';
+    } finally {
+      $('drive-arm').disabled = false;
+    }
+  });
+  $('drive-disarm').addEventListener('click', async () => {
+    clearMovement();
+    try {
+      drawDrive(await api('/api/drive/disarm', {why: 'locked from the page'}));
+    } catch (error) {
+      /* The poll will show where it ended up. */
+    }
+  });
+  $('drive-speed').addEventListener('input', () => {
+    const speed = Number($('drive-speed').value) / 100;
+    $('drive-speed-label').textContent = `${speed.toFixed(2)} m/s`;
+  });
+  $('drive-speed').addEventListener('change', async () => {
+    try {
+      await api('/api/drive/speed', {speed: Number($('drive-speed').value) / 100});
+    } catch (error) {
+      /* The readout shows the limit the server actually applied. */
+    }
+  });
+  pollDrive();
+}
+
 choosePlace('room');
 applyLayout();
 startPolling();

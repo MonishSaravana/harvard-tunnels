@@ -282,7 +282,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #map {
   width: 100%;
   height: auto;
-  max-height: 30vh;
+  max-height: 22vh;
   object-fit: contain;
   background: var(--canvas);
   border: 1px solid var(--line);
@@ -424,4 +424,56 @@ body.running #setup h2 { margin-bottom: 11px; }
   .tabbody { position: static; min-height: 240px; }
   .pane { position: static; max-height: 320px; }
   .tabnote { max-width: none; margin-left: 0; width: 100%; }
+}
+
+/* ---------- driving ---------- */
+.drive { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 8px;
+}
+/* A control readout: the key lights while it is held, so what the robot has
+   been told is visible without looking away from it. */
+.key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--subtle);
+  font: 600 12px/1 var(--mono);
+}
+.key.held {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+button.small { padding: 6px 12px; font-size: 12px; }
+.speedrow { margin-top: 8px; }
+.speedrow label { width: auto; flex: none; }
+.speedrow input[type="range"] { flex: 1; width: auto; padding: 0; }
+#drive-state.ready { color: var(--accent); }
+#drive-state.locked { color: var(--error); }
+
+/* While a run is going the side column is carrying the drive readout as well
+   as the numbers and the plan view, so the explanatory lines that were worth
+   reading before it started give their space back. Nothing is removed that
+   says what a control does; only the prose that has already been read. */
+body.running .drive { margin-bottom: 9px; padding-bottom: 9px; }
+body.running #drive-note { display: none; }
+body.running .mapwrap .tip { display: none; }
+body.running .numbers { gap: 7px; }
+body.running .num { padding: 8px 10px; }
+
+/* A shorter laptop gives the plan view less room rather than pushing the
+   numbers off the bottom. The walk stays legible small; a number that has
+   scrolled away is simply gone. */
+@media (max-height: 860px) {
+  #map { max-height: 15vh; }
+  body.running .drive { margin-bottom: 7px; padding-bottom: 7px; }
+  body.running .mapwrap .label { margin-bottom: 4px; }
 }

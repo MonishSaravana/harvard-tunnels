@@ -296,6 +296,101 @@ class StoppingTests(unittest.TestCase):
         self.assertEqual(sess.snapshot()["keys"], [])
 
 
+class OperatorRoutesTests(unittest.TestCase):
+    """The driving endpoints, over a real socket, with no robot behind them."""
+
+    @classmethod
+    def setUpClass(cls):
+        from drive.console import make_server
+        try:
+            cls.server = make_server(port=0)
+        except PermissionError as exc:         # pragma: no cover - sandboxed CI
+            raise unittest.SkipTest(f"cannot bind a local port here: {exc}")
+        cls.thread = threading.Thread(target=cls.server.serve_forever,
+                                      kwargs={"poll_interval": 0.05}, daemon=True)
+        cls.thread.start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+        cls.token = cls.server.console.token
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.console.close()
+        cls.server.server_close()
+
+    def call(self, path, payload=None, token=True, origin=True):
+        import json as _json
+        import urllib.error
+        import urllib.request
+        data = None if payload is None else _json.dumps(payload).encode()
+        request = urllib.request.Request(self.base + path, data=data,
+                                         method="POST" if data is not None else "GET")
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+            if origin:
+                request.add_header("Origin", self.base)
+        if token:
+            request.add_header("X-Thermal-Token", self.token)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, _json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            try:
+                return error.code, _json.loads(body or b"{}")
+            except ValueError:
+                return error.code, {}
+
+    def test_the_drive_state_needs_the_token(self):
+        self.assertEqual(self.call("/api/drive", token=False)[0], 403)
+
+    def test_the_drive_state_starts_disconnected(self):
+        status, body = self.call("/api/drive")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["connected"])
+        self.assertFalse(body["armed"])
+
+    def test_sending_keys_before_connecting_is_refused(self):
+        """No silent acceptance: there is nothing to send them to."""
+        status, body = self.call("/api/drive/keys", {"keys": ["w"]})
+        self.assertEqual(status, 409)
+        self.assertIn("not connected", body["error"])
+
+    def test_a_key_that_is_not_a_driving_key_is_refused(self):
+        status, _ = self.call("/api/drive/keys", {"keys": ["w", "escape"]})
+        self.assertEqual(status, 400)
+
+    def test_an_absurd_number_of_keys_is_refused(self):
+        status, _ = self.call("/api/drive/keys", {"keys": ["w"] * 50})
+        self.assertEqual(status, 400)
+
+    def test_keys_must_be_a_list(self):
+        status, _ = self.call("/api/drive/keys", {"keys": "wasd"})
+        self.assertEqual(status, 400)
+
+    def test_driving_needs_an_origin_header(self):
+        """A page on another origin may not drive the robot through this."""
+        status, _ = self.call("/api/drive/keys", {"keys": ["w"]}, origin=False)
+        self.assertEqual(status, 403)
+
+    def test_arming_without_a_robot_fails_without_a_traceback(self):
+        """It will fail here; what matters is that it fails in words."""
+        status, body = self.call("/api/drive/arm", {})
+        self.assertIn(status, (409, 500))
+        self.assertTrue(body.get("error"))
+        self.assertNotIn("Traceback", body["error"])
+
+    def test_disarming_is_safe_with_nothing_connected(self):
+        status, _ = self.call("/api/drive/disarm", {})
+        self.assertEqual(status, 200)
+
+    def test_the_recording_routes_still_work_on_this_entry_point(self):
+        """The operator console is the recording console plus driving."""
+        status, body = self.call("/api/state")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["running"])
+
+
 class SeparationTests(unittest.TestCase):
     """The recording half must stay unable to reach this one."""
 
