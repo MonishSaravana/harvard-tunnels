@@ -62,6 +62,14 @@ class Stage:
                 "optional": self.optional}
 
 
+class StopRequested(Exception):
+    """Raised inside the capture loop when a watcher asks the run to end early.
+
+    Caught where KeyboardInterrupt is caught, and means the same thing: stop
+    capturing, keep what is captured, write everything.
+    """
+
+
 class Watch:
     """Somewhere for a live view to listen, with a do-nothing default.
 
@@ -178,6 +186,7 @@ def check_this_machine(session: BringUp) -> None:
     from .scene import TunnelScene
     from .sensor import SensorModel
 
+    session.watch.phase(1, "this laptop")
     session.say("1. this laptop")
 
     def packages():
@@ -213,6 +222,7 @@ def connect(session: BringUp, host: str, user: str, password: str, mode: str,
     from .spot_source import SpotThermalSource, ThermalCalibration, ThermalLimits
 
     session.say("")
+    session.watch.phase(2, "the robot")
     session.say(f"2. the robot at {host}")
     session.say("   reading only: no lease is taken, no E-stop is claimed, and no command,")
     session.say("   power or motion service is even imported. Drive with the tablet.")
@@ -341,6 +351,43 @@ def check_the_payload(session: BringUp, source) -> None:
 # -- the run ------------------------------------------------------------------
 
 
+def record_camera_geometry(session: BringUp, source) -> None:
+    """Ask the payload where its cameras are, and write down the answer.
+
+    This is the only stage here that exists for later rather than for today.
+    Two numbers the pipeline currently assumes - the IR field of view, and the
+    offset between the thermal and depth cameras - are things the payload may
+    simply report. If it does, the biggest caveat on every finding's position
+    stops being a caveat. Nothing downstream uses it yet; a first session is
+    the wrong moment to start trusting a transform nobody has checked.
+
+    So: read it, keep it, change nothing.
+    """
+    from .spot_source import camera_geometry
+
+    def read():
+        cameras = camera_geometry(source.media_log)
+        session.notes["camera_geometry"] = cameras
+        named = [c["name"] for c in cameras]
+        with_pose = [c["name"] for c in cameras if c["base_tform_sensor"]]
+        with_lens = [c["name"] for c in cameras if c["intrinsics"]]
+        if not cameras:
+            raise RuntimeError("the payload listed no cameras")
+        detail = f"{len(cameras)} cameras ({', '.join(named)})"
+        if with_pose:
+            detail += f"; {len(with_pose)} report where they sit"
+        if with_lens:
+            detail += f"; {len(with_lens)} report their lens"
+        if not with_pose:
+            detail += "; none report a position, so the camera offset stays assumed"
+        return detail
+    session.record("what the payload says about its cameras", read,
+                   consequence="nothing today depends on it. It would have told us "
+                               "whether the thermal-to-depth offset can be measured "
+                               "instead of assumed.",
+                   optional=True)
+
+
 def capture_run(session: BringUp, source, frames: int, period: float, chunk: int = 0,
                 args=None):
     """Capture a short run, printing as it goes so a stall is obvious.
@@ -354,6 +401,7 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
     from .spot_source import HeatAbort
 
     session.say("")
+    session.watch.phase(3, "capturing")
     session.say(f"3. capturing {frames} frames")
     session.say("   walk the robot slowly, or pan the camera if it is standing still.")
     session.say("   Ctrl-C stops early and still writes everything below.")
@@ -378,6 +426,7 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
         fresh = found - reported["places"]
         reported["places"] = found
         hottest = max((f.peak_delta for f in run.findings), default=None)
+        session.watch.findings(run)
         line = (f"   so far: {run.frame_detections} sightings, {found} "
                 f"place{'' if found == 1 else 's'}")
         if fresh > 0:
@@ -387,6 +436,10 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
         session.say(line)
 
     def progress(frame):
+        session.watch.capture(len(captured), frames, source.active_mode,
+                              float(frame.truth["capture_cycle_s"]), frame)
+        if session.watch.stopping():
+            raise StopRequested()
         if len(captured) % 5 == 1 or len(captured) <= 2:
             session.say(f"   {len(captured):3d}/{frames}  "
                         f"{source.active_mode}  "
@@ -400,6 +453,8 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
         captured = source.run(max_frames=frames, min_period_s=period,
                               on_frame=lambda frame: (captured.append(frame),
                                                       progress(frame))[0])
+    except StopRequested:
+        session.say("   ending the run as asked; writing what has been captured")
     except KeyboardInterrupt:
         session.say("   stopped on Ctrl-C")
     except HeatAbort as abort:
@@ -605,12 +660,17 @@ def closing_summary(session: BringUp, frames, run, recording) -> None:
     session.say(SEPARATOR)
 
 
-def run_bringup(args) -> int:
-    """The whole first session, in order, writing as it goes."""
+def run_bringup(args, watch: Watch | None = None) -> int:
+    """The whole first session, in order, writing as it goes.
+
+    `watch` is how the console follows along. The terminal passes nothing and
+    the default does nothing, so this path is unchanged by its presence.
+    """
+    watch = watch or Watch()
     output = Path(args.output) if args.output else (
         Path("runs") / f"bringup-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     output.mkdir(parents=True, exist_ok=True)
-    session = BringUp(output, Transcript(output / "console.txt"))
+    session = BringUp(output, Transcript(output / "console.txt", watch), watch=watch)
     session.notes["arguments"] = {key: value for key, value in vars(args).items()
                                   if key not in ("password", "handler")}
     frames: list = []
@@ -651,6 +711,7 @@ def run_bringup(args) -> int:
             return 1
         settle_byte_order(session, source)
         check_the_payload(session, source)
+        record_camera_geometry(session, source)
 
         frames = capture_run(session, source, args.frames, args.period,
                              chunk=getattr(args, "chunk", 0), args=args)
@@ -660,6 +721,7 @@ def run_bringup(args) -> int:
             session.say("   fewer than two frames, so there is no walk to build a map from.")
         else:
             session.say("")
+            session.watch.phase(4, "building the map")
             session.say("4. building the map")
             run = build_the_map(session, frames, source, args)
             if run is not None:
