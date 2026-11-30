@@ -20,6 +20,8 @@ from .repeat import (SCENARIOS, VisitRecord, compare_visits, format_changes,
                      scenario_scenes, score_changes)
 from .report import write_report
 from .route import Route, route_from_frames
+from .stitch import (format_stitch, load_visits, score_places, series_scenes,
+                     stitch_visits, write_stitch)
 from .scene import TunnelScene
 from .sensor import SensorModel
 
@@ -521,6 +523,60 @@ def _run_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_stitch(args: argparse.Namespace) -> int:
+    """Several visits to one route, read as one map."""
+    from .viewer import save_stitched_map
+
+    output = Path(args.output) if args.output else _default_output("stitch")
+    scenes = expected = None
+    if args.demo:
+        scenes, route, expected = series_scenes(visits=args.visits, frames=args.frames,
+                                                seed=args.seed)
+        print(f"{args.visits} visits to {route.name}, {args.frames} frames each, each "
+              f"with its own sensor offset and its own odometry drift.")
+        print("one thing appears partway through the series; one is repaired before "
+              "the last visit.")
+        visits = []
+        for index, scene in enumerate(scenes, start=1):
+            print(f"walking visit {index}...", flush=True)
+            walked = run_inspection(scene, route=route)
+            visits.append(VisitRecord.from_run(walked, f"visit {index}"))
+    elif len(args.runs) >= 2:
+        visits = load_visits([Path(folder) for folder in args.runs])
+        print(f"stitching {len(visits)} runs: {', '.join(v.name for v in visits)}")
+    else:
+        raise SystemExit("stitch needs two or more run directories, or --demo")
+
+    stitched = stitch_visits(visits)
+    print()
+    print(format_stitch(stitched))
+
+    scored = None
+    if expected is not None:
+        scored = score_places(stitched, expected, scenes)
+        print(f"\n  scored against the injected series: {scored['correct']} of "
+              f"{scored['of']} real targets placed and classified correctly")
+        for key, item in scored["wrong"].items():
+            print(f"    {key}: expected {item['expected']}, reported {item['reported']}")
+        if scored["split"]:
+            for key, places in scored["split"].items():
+                print(f"    {key} was split across {len(places)} places")
+        if scored["distractors"]:
+            print(f"  the {len(scored['distractors'])} known distractors are scored "
+                  f"separately, as false positives and not as changes:")
+            for key, verdict in scored["distractors"].items():
+                print(f"    {key}: {verdict}")
+
+    written = write_stitch(stitched, output)
+    if scored is not None:
+        payload = stitched.summary() | {"scored": scored}
+        (output / "places.json").write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"\nwrote {written} and {output / 'places.json'}")
+    if not args.no_map:
+        print(f"wrote {save_stitched_map(stitched, output / 'stitched-map.png')}")
+    return 0
+
+
 def _run_live(args: argparse.Namespace) -> int:
     """Connect to a real robot, capture, and write the same outputs as a synthetic run."""
     from .spot_source import HeatAbort, SpotThermalSource, ThermalCalibration, ThermalLimits
@@ -806,6 +862,18 @@ argv: list[str] | None = None) -> int:
     compare.add_argument("--seed", type=int, default=SensorModel.seed)
     compare.add_argument("--output", type=str, default=None, help="where to write the report")
     compare.set_defaults(handler=_run_compare)
+
+    stitch = commands.add_parser(
+        "stitch", help="read several visits to one route as a single map")
+    stitch.add_argument("runs", nargs="*", help="run directories, earliest walk first")
+    stitch.add_argument("--demo", action="store_true",
+                        help="generate a synthetic series with a known change and score it")
+    stitch.add_argument("--visits", type=int, default=3, help="visits in the demo series")
+    stitch.add_argument("--frames", type=int, default=30, help="frames per visit")
+    stitch.add_argument("--seed", type=int, default=SensorModel.seed)
+    stitch.add_argument("--output", type=str, default=None, help="where to write the map")
+    stitch.add_argument("--no-map", action="store_true", help="skip the figure")
+    stitch.set_defaults(handler=_run_stitch)
 
     live = commands.add_parser(
         "live", help="capture from a real Spot and its thermal payload (read-only)")
