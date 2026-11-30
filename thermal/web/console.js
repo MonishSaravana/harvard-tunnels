@@ -31,6 +31,9 @@ let place = 'room';
 let lastFrame = '';
 let polling = null;
 let layout = 'grid';
+// The setup sheet is up on arrival and stays down once it has been put away,
+// so a finished run does not throw the form back over the page.
+let setupDismissed = false;
 
 /* ---------- talking to the server ---------- */
 
@@ -466,6 +469,13 @@ function drawState(state) {
   document.body.classList.toggle('running', state.running);
   $('setup-form').hidden = state.running;
   $('running-summary').hidden = !state.running;
+  $('run-idle').hidden = state.running;
+  // The form lives over the page. It stays up until a run starts, then goes
+  // behind the gear, because mid-run none of it can be changed anyway.
+  if (state.running) setupDismissed = true;
+  // Not over a finished run: a page reloaded to read the result should show
+  // the result, not the form for the next one.
+  showSetup(!state.running && !setupDismissed && !state.result);
   if (state.running) {
     $('sum-place').textContent = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo' }[state.place] || '';
     const parts = [`${state.wanted} captures`];
@@ -549,6 +559,26 @@ $('stop').addEventListener('click', async () => {
 });
 
 $('stop-top').addEventListener('click', () => $('stop').click());
+
+/* ---------- the setup sheet ---------- */
+
+function showSetup(open) {
+  $('setup-scrim').hidden = !open;
+}
+for (const id of ['setup-open', 'setup-open-2']) {
+  $(id).addEventListener('click', () => { setupDismissed = false; showSetup(true); });
+}
+$('setup-close').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
+// Clicking the backdrop dismisses; clicking the sheet itself must not.
+$('setup-scrim').addEventListener('click', (event) => {
+  if (event.target === $('setup-scrim')) { setupDismissed = true; showSetup(false); }
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('setup-scrim').hidden) {
+    setupDismissed = true;
+    showSetup(false);
+  }
+});
 
 for (const button of document.querySelectorAll('.chip')) {
   button.addEventListener('click', () => {
