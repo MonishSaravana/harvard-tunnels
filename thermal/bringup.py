@@ -189,7 +189,7 @@ def check_this_machine(session: BringUp) -> None:
         return ", ".join(found)
     session.record("the packages this needs", packages,
                    consequence="install them with: "
-                               ".venv/bin/python -m pip install -r requirements-console.txt")
+                               ".venv/bin/python -m pip install -r requirements.txt")
 
     def pipeline():
         scene = TunnelScene(frames=4, sensor=SensorModel(width=192, height=152),
