@@ -80,7 +80,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover
 ```
 
-217 tests, all offline, no robot and no network. They take two to three minutes, most of it
+220 tests, all offline, no robot and no network. They take two to three minutes, most of it
 rendering synthetic frames.
 
 ## Running it
@@ -148,7 +148,7 @@ those temperatures at all, since an unanswered reading is not a safe one.
 thermal/   the application: scene fixtures, detection, placement, addressing,
            comparison, report, the live Spot source, and the command line
 scope/     nine modules copied from the SCOPE console and used as a library
-tests/     217 tests, offline
+tests/     220 tests, offline
 docs/      the plan, the bring-up crib sheet, and the hardware checklist
 ```
 

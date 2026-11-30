@@ -115,6 +115,9 @@ For the offline demo (choice 4), `--realistic` blurs and roughens the frames
 towards what a real array on a moving robot produces. The simulated room is
 built from flat boxes, so without it the edges are sharper than any lens gives.
 
+Every other knob, and when to turn it, is in
+[the parameter reference](thermal-parameters.md).
+
 Pass them through the launcher with `THERMAL_ARGS`:
 
 ```sh

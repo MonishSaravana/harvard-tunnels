@@ -62,6 +62,35 @@ class Stage:
                 "optional": self.optional}
 
 
+class Watch:
+    """Somewhere for a live view to listen, with a do-nothing default.
+
+    The terminal path builds one of these and never calls anything on it. The
+    console subclasses it. The point of the default is that every call site
+    below is unconditional: a run behaves the same whether anyone is watching,
+    and a watcher that raises cannot take the run down with it.
+    """
+
+    def line(self, text: str) -> None:
+        """One line of the transcript, as it is printed."""
+
+    def stage(self, stage: "Stage") -> None:
+        """One checklist item, as it is decided."""
+
+    def phase(self, number: int, name: str) -> None:
+        """One of the numbered steps starting."""
+
+    def capture(self, taken: int, wanted: int, mode: str, cycle_s: float, frame) -> None:
+        """One frame captured. Called for every frame, so it must stay cheap."""
+
+    def findings(self, run) -> None:
+        """The chunked look at what has been found so far."""
+
+    def stopping(self) -> bool:
+        """True once something outside has asked the run to stop early."""
+        return False
+
+
 class Transcript:
     """Everything printed, kept on disk as well as on screen.
 
@@ -70,14 +99,19 @@ class Transcript:
     one file, written through, no configuration to get wrong.
     """
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, watch: "Watch | None" = None):
         self.path = path
         self.handle = path.open("w", encoding="utf-8")
+        self.watch = watch or Watch()
 
     def __call__(self, line: str = "") -> None:
         print(line, flush=True)
         self.handle.write(line + "\n")
         self.handle.flush()
+        try:
+            self.watch.line(line)
+        except Exception:                      # noqa: BLE001 - a watcher never stops a run
+            pass
 
     def close(self) -> None:
         self.handle.close()
@@ -91,6 +125,7 @@ class BringUp:
     say: Transcript
     stages: list[Stage] = field(default_factory=list)
     notes: dict = field(default_factory=dict)
+    watch: Watch = field(default_factory=Watch)
 
     def record(self, name: str, step, *, consequence: str = "",
                optional: bool = False) -> Stage:
@@ -108,6 +143,10 @@ class BringUp:
             stage = Stage(name, True, str(detail), optional=optional)
             self.say(f"  ok    {name}" + (f": {detail}" if detail else ""))
         self.stages.append(stage)
+        try:
+            self.watch.stage(stage)
+        except Exception:                      # noqa: BLE001 - a watcher never stops a run
+            pass
         return stage
 
     @property
@@ -168,9 +207,10 @@ def check_this_machine(session: BringUp) -> None:
 # -- the robot ----------------------------------------------------------------
 
 
-def connect(session: BringUp, host: str, user: str, password: str, mode: str):
+def connect(session: BringUp, host: str, user: str, password: str, mode: str,
+            limits=None):
     """Authenticate and open the read-only clients. Returns the source or None."""
-    from .spot_source import SpotThermalSource, ThermalCalibration
+    from .spot_source import SpotThermalSource, ThermalCalibration, ThermalLimits
 
     session.say("")
     session.say(f"2. the robot at {host}")
@@ -180,7 +220,8 @@ def connect(session: BringUp, host: str, user: str, password: str, mode: str):
 
     def open_clients():
         source["it"] = SpotThermalSource.connect(
-            host, user, password, mode=mode, calibration=ThermalCalibration())
+            host, user, password, mode=mode, calibration=ThermalCalibration(),
+            limits=limits or ThermalLimits())
         return "authenticated, clock synced, read-only clients open"
     stage = session.record("connect", open_clients,
                            consequence="join Spot's Wi-Fi and check the address. "
@@ -300,21 +341,61 @@ def check_the_payload(session: BringUp, source) -> None:
 # -- the run ------------------------------------------------------------------
 
 
-def capture_run(session: BringUp, source, frames: int, period: float):
-    """Capture a short run, printing as it goes so a stall is obvious."""
+def capture_run(session: BringUp, source, frames: int, period: float, chunk: int = 0,
+                args=None):
+    """Capture a short run, printing as it goes so a stall is obvious.
+
+    With `chunk` set, the frames so far are run through the detector every few
+    captures and the count is printed. Half a minute of walking with nothing on
+    screen is half a minute of not knowing whether any of this works, and the
+    answer is already there in the frames by then. It costs a pause in capture
+    while each chunk is processed, which is why it is off unless asked for.
+    """
     from .spot_source import HeatAbort
 
     session.say("")
     session.say(f"3. capturing {frames} frames")
     session.say("   walk the robot slowly, or pan the camera if it is standing still.")
     session.say("   Ctrl-C stops early and still writes everything below.")
+    if chunk:
+        session.say(f"   checking what has been found every {chunk} frames.")
     captured: list = []
+    reported = {"places": 0}
+
+    def look_so_far():
+        """What the frames captured so far already amount to."""
+        from .detect import DetectorConfig
+        from .pipeline import inspect_frames
+        from .frames import unit_suffix
+        from .route import route_from_frames
+        config = DetectorConfig()
+        if args is not None and getattr(args, "delta", None) is not None:
+            from dataclasses import replace
+            config = replace(config, delta_celsius=args.delta, delta_relative=args.delta)
+        route = route_from_frames("so far", captured) if len(captured) > 1 else None
+        run = inspect_frames(list(captured), "so far", config, route=route)
+        found = len(run.findings)
+        fresh = found - reported["places"]
+        reported["places"] = found
+        hottest = max((f.peak_delta for f in run.findings), default=None)
+        line = (f"   so far: {run.frame_detections} sightings, {found} "
+                f"place{'' if found == 1 else 's'}")
+        if fresh > 0:
+            line += f" ({fresh} new)"
+        if hottest is not None:
+            line += f", hottest +{hottest:.0f} {unit_suffix(run.units).strip()}"
+        session.say(line)
 
     def progress(frame):
         if len(captured) % 5 == 1 or len(captured) <= 2:
             session.say(f"   {len(captured):3d}/{frames}  "
                         f"{source.active_mode}  "
                         f"{frame.truth['capture_cycle_s']:.2f} s")
+        if chunk and len(captured) % chunk == 0 and len(captured) > 1:
+            try:
+                look_so_far()
+            except Exception as exc:          # noqa: BLE001 - a preview never stops a run
+                session.say(f"   (could not summarise yet: {type(exc).__name__}: {exc})")
     try:
         captured = source.run(max_frames=frames, min_period_s=period,
                               on_frame=lambda frame: (captured.append(frame),
@@ -561,13 +642,18 @@ def run_bringup(args) -> int:
             session.say("or pass --password.")
             return 1
 
-        source = connect(session, args.host, args.user, password, args.mode)
+        from .spot_source import ThermalLimits
+        limits = ThermalLimits(payload_c=args.max_payload_c,
+                               battery_c=args.max_battery_c,
+                               motor_c=args.max_motor_c)
+        source = connect(session, args.host, args.user, password, args.mode, limits)
         if source is None:
             return 1
         settle_byte_order(session, source)
         check_the_payload(session, source)
 
-        frames = capture_run(session, source, args.frames, args.period)
+        frames = capture_run(session, source, args.frames, args.period,
+                             chunk=getattr(args, "chunk", 0), args=args)
         if frames:
             save_thermal_preview(session, frames)
         if len(frames) < 2:
