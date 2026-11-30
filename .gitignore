@@ -1,0 +1,47 @@
+# Local Python environments, a Spot SDK checkout kept for the protocol
+# definitions, and model bundles. None of these are redistributed here.
+/.venv/
+/venv/
+/env/
+/spot-sdk/
+/models/
+
+# Local credentials and configuration. The Spot password lives in the macOS
+# Keychain; nothing of the sort belongs in this repository.
+.env
+.env.*
+.envrc
+*credentials*
+*secret*
+*.pem
+*.key
+*.token
+*.p12
+*.pfx
+
+# Run output, recordings and camera captures
+/runs/
+/output/
+/logs/
+/captures/
+*.log
+*.rrd
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+*.bmp
+*.webp
+*.mp4
+*.mov
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Python build and tooling artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.DS_Store
