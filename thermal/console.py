@@ -1,0 +1,647 @@
+"""A browser console for a thermal run: start it, set it, watch it.
+
+The run already printed everything worth knowing. It printed it as a scrolling
+transcript, which is the wrong shape for watching: seconds per capture, percent
+with depth and the payload temperature each arrive once and scroll away. This
+puts those in a fixed place, puts the knobs behind labelled controls, and shows
+the frames as they arrive.
+
+Nothing here commands the robot, and that is checked rather than claimed:
+`tests/test_thermal_live.py` walks every import in this package, including this
+module, and fails on anything that could move Spot. Driving stays with the
+tablet, which also keeps the E-stop. See `docs/thermal-console.md` for why
+driving is not here and for what the lease does and does not stop.
+
+The page's "End the run" button is not an E-stop and does not claim to be. It
+stops capturing and writes the report, which is what Ctrl-C does in a terminal.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+from pathlib import Path
+import secrets
+import threading
+import time
+from urllib.parse import urlsplit
+import webbrowser
+
+from .bringup import Watch
+
+WEB = Path(__file__).parent / "web"
+# A run is long; the browser polls slowly and the numbers still look live.
+POLL_HINT_MS = 700
+# The live point cloud is a sketch of the room, not the map. These keep it one.
+CLOUD_STRIDE = 10
+CLOUD_PER_FRAME = 420
+CLOUD_MAX = 24_000
+# Nobody should be able to ask this for an unbounded number of frames.
+LIMITS = {"frames": (1, 500), "period": (0.0, 60.0), "chunk": (0, 100),
+          "delta": (0.5, 40.0), "max_payload_c": (20.0, 60.0),
+          "max_battery_c": (20.0, 70.0), "max_motor_c": (40.0, 110.0)}
+
+
+def _clamp(name: str, value: float) -> float:
+    low, high = LIMITS[name]
+    return max(low, min(high, value))
+
+
+@dataclass
+class Settings:
+    """What the form sends. Every field has the CLI's default and the CLI's meaning."""
+
+    place: str = "room"                 # room | tunnel | demo
+    host: str = "192.168.80.3"
+    user: str = "user"
+    frames: int = 24
+    period: float = 0.0
+    chunk: int = 8
+    delta: float | None = None
+    mode: str = "auto"
+    max_payload_c: float = 42.0
+    max_battery_c: float = 52.0
+    max_motor_c: float = 85.0
+    realistic: bool = False
+    route: str = ""
+    previous: str = ""
+
+    @classmethod
+    def from_request(cls, data: dict) -> "Settings":
+        """Build from the browser, trusting nothing it sent."""
+        def text(key, default, allowed=None):
+            value = data.get(key, default)
+            if not isinstance(value, str) or len(value) > 200:
+                return default
+            if allowed is not None and value not in allowed:
+                return default
+            return value
+
+        def number(key, default, cast):
+            value = data.get(key, default)
+            if value in (None, ""):
+                return default
+            try:
+                return cast(_clamp(key, float(value)))
+            except (TypeError, ValueError):
+                return default
+
+        return cls(
+            place=text("place", "room", {"room", "tunnel", "demo"}),
+            host=text("host", "192.168.80.3"),
+            user=text("user", "user"),
+            frames=number("frames", 24, int),
+            period=number("period", 0.0, float),
+            chunk=number("chunk", 8, int),
+            delta=number("delta", None, float) if data.get("delta") not in (None, "") else None,
+            mode=text("mode", "auto", {"auto", "radiometric", "colourised"}),
+            max_payload_c=number("max_payload_c", 42.0, float),
+            max_battery_c=number("max_battery_c", 52.0, float),
+            max_motor_c=number("max_motor_c", 85.0, float),
+            realistic=bool(data.get("realistic")),
+            route=text("route", ""),
+            previous=text("previous", ""),
+        )
+
+    def as_namespace(self, output: Path) -> argparse.Namespace:
+        """The same namespace the CLI builds, so the run path is the one already tested."""
+        return argparse.Namespace(
+            host=None if self.place == "demo" else self.host,
+            user=self.user, password=None, output=str(output),
+            frames=self.frames, period=self.period, chunk=self.chunk,
+            delta=self.delta, mode=self.mode,
+            max_payload_c=self.max_payload_c, max_battery_c=self.max_battery_c,
+            max_motor_c=self.max_motor_c,
+            tunnel=self.place == "tunnel", room=self.place == "room",
+            no_height_band=False, no_open=True, no_recording=False,
+            route=self.route or None, previous=self.previous or None,
+            expected_pan=None, expected_tilt=None, visual=None, depth=None,
+            duration=None, place="room", realistic=self.realistic)
+
+
+class RunState:
+    """Everything the page shows, behind one lock.
+
+    Readers take a copy. The run thread is the only writer. Images are kept as
+    the latest frame rather than as encoded bytes, because encoding every frame
+    would cost more than the capture does and nobody looks at most of them.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.reset()
+
+    def reset(self, settings: Settings | None = None, output: Path | None = None):
+        with self.lock:
+            self.settings = settings
+            self.output = output
+            self.running = False
+            self.started_at = None
+            self.finished_at = None
+            self.phase = None
+            self.phase_name = ""
+            self.stages = []
+            self.transcript = []
+            self.captures = 0
+            self.wanted = settings.frames if settings else 0
+            self.mode = ""
+            self.cycle_s = 0.0
+            self.depth_percent = None
+            self.payload_c = None
+            self.battery_c = None
+            self.findings = 0
+            self.hottest = None
+            self.sightings = 0
+            self.route_points = []
+            self.finding_marks = []
+            # The walk's surfaces, thinned hard. This is a live view, not the
+            # map: the real one is built by the pipeline and written to the
+            # recording. Capped so a long run cannot grow it without bound.
+            self.cloud = []
+            self.units = "celsius"
+            self.frame = None
+            self.frame_id = ""
+            self.stop_requested = False
+            self.error = ""
+            self.result = None
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            settings = self.settings
+            elapsed = (time.monotonic() - self.started_at) if self.started_at else 0.0
+            return {
+                "running": self.running,
+                "place": settings.place if settings else None,
+                "demo": bool(settings and settings.place == "demo"),
+                "output": str(self.output) if self.output else None,
+                "elapsed_s": round(elapsed, 1),
+                "phase": self.phase,
+                "phase_name": self.phase_name,
+                "stages": list(self.stages),
+                "transcript": list(self.transcript[-400:]),
+                "captures": self.captures,
+                "wanted": self.wanted,
+                "mode": self.mode,
+                "cycle_s": round(self.cycle_s, 2) if self.cycle_s else None,
+                "depth_percent": self.depth_percent,
+                "payload_c": self.payload_c,
+                "battery_c": self.battery_c,
+                "limits": {"payload": settings.max_payload_c if settings else None,
+                           "battery": settings.max_battery_c if settings else None,
+                           "motor": settings.max_motor_c if settings else None},
+                "findings": self.findings,
+                "hottest": self.hottest,
+                "sightings": self.sightings,
+                "units": self.units,
+                "route": list(self.route_points),
+                "marks": list(self.finding_marks),
+                "frame_id": self.frame_id,
+                "cloud_points": len(self.cloud),
+                "has_frame": self.frame is not None,
+                "has_visual": self.frame is not None and self.frame.rgbd is not None,
+                "stopping": self.stop_requested,
+                "error": self.error,
+                "result": self.result,
+            }
+
+
+class ConsoleWatch(Watch):
+    """The run talking to the page. Every method here must be cheap and must not raise."""
+
+    def __init__(self, state: RunState):
+        self.state = state
+
+    def line(self, text: str) -> None:
+        with self.state.lock:
+            self.state.transcript.append(text)
+            if len(self.state.transcript) > 2000:
+                del self.state.transcript[:1000]
+
+    def stage(self, stage) -> None:
+        with self.state.lock:
+            self.state.stages.append(stage.summary())
+        self._read_stage_numbers(stage)
+
+    def _read_stage_numbers(self, stage) -> None:
+        """Pull the two numbers worth watching out of the payload checks.
+
+        The detail strings are written for a person, so this reads them
+        defensively: anything it cannot parse is left as None rather than
+        guessed at, and a missing number shows as a dash on the page.
+        """
+        detail = (stage.detail or "")
+        if not stage.ok:
+            return
+        if "with depth" in detail:
+            for token in detail.replace("%", " % ").split():
+                try:
+                    value = float(token)
+                except ValueError:
+                    continue
+                if 0.0 <= value <= 100.0:
+                    with self.state.lock:
+                        self.state.depth_percent = round(value, 1)
+                    return
+
+    def phase(self, number: int, name: str) -> None:
+        with self.state.lock:
+            self.state.phase, self.state.phase_name = number, name
+
+    def capture(self, taken: int, wanted: int, mode: str, cycle_s: float, frame) -> None:
+        temperatures = (frame.truth or {}).get("temperatures", {}) if frame.truth else {}
+        payload = temperatures.get("payload_c") or {}
+        battery = temperatures.get("battery_c")
+        with self.state.lock:
+            self.state.captures = taken
+            self.state.wanted = wanted
+            self.state.mode = mode
+            self.state.cycle_s = cycle_s
+            self.state.frame = frame
+            self.state.frame_id = frame.frame_id
+            self.state.units = frame.thermal.units
+            if payload:
+                self.state.payload_c = round(max(payload.values()), 1)
+            if isinstance(battery, (int, float)):
+                self.state.battery_c = round(float(battery), 1)
+            position = frame.thermal.T_world_camera[:3, 3]
+            self.state.route_points.append([round(float(position[0]), 3),
+                                            round(float(position[1]), 3)])
+        self._add_to_cloud(frame)
+
+    def _add_to_cloud(self, frame) -> None:
+        """A thinned sample of this frame's surfaces, in world coordinates.
+
+        Every frame contributes a few hundred points at most and the total is
+        capped, so the browser is drawing a sketch of the room rather than the
+        map. The map itself is the pipeline's, and is written to the recording.
+        """
+        if frame.rgbd is None:
+            return
+        try:
+            import numpy as np
+            from scope.data import camera_to_world, project_depth
+            points, colours, _z = project_depth(frame.rgbd, stride=CLOUD_STRIDE)
+            if not len(points):
+                return
+            if len(points) > CLOUD_PER_FRAME:
+                keep = np.linspace(0, len(points) - 1, CLOUD_PER_FRAME).astype(int)
+                points, colours = points[keep], colours[keep]
+            world = camera_to_world(points, frame.rgbd.T_world_camera)
+            fresh = [[round(float(x), 2), round(float(y), 2), round(float(z), 2),
+                      int(r), int(g), int(b)]
+                     for (x, y, z), (r, g, b) in zip(world, colours)]
+        except Exception:                      # noqa: BLE001 - a sketch never stops a run
+            return
+        with self.state.lock:
+            self.state.cloud.extend(fresh)
+            if len(self.state.cloud) > CLOUD_MAX:
+                # Thin the whole thing rather than dropping the start, so the
+                # room does not lose the part that was walked first.
+                self.state.cloud = self.state.cloud[::2]
+
+    def findings(self, run) -> None:
+        marks = []
+        for number, finding in enumerate(sorted(run.findings, key=lambda f: f.finding_id), 1):
+            centre = getattr(finding, "position", None)
+            if centre is None or len(centre) < 2:
+                continue
+            marks.append({"n": number,
+                          "x": round(float(centre[0]), 3),
+                          "y": round(float(centre[1]), 3),
+                          "delta": round(float(finding.peak_delta), 1),
+                          "reported": bool(finding.reported)})
+        with self.state.lock:
+            self.state.findings = len(run.findings)
+            self.state.sightings = run.frame_detections
+            self.state.units = run.units
+            self.state.finding_marks = marks
+            hottest = max((f.peak_delta for f in run.findings), default=None)
+            self.state.hottest = round(float(hottest), 1) if hottest is not None else None
+
+    def stopping(self) -> bool:
+        with self.state.lock:
+            return self.state.stop_requested
+
+
+def _jpeg(array) -> bytes:
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.fromarray(array).convert("RGB").save(buffer, format="JPEG", quality=82)
+    return buffer.getvalue()
+
+
+def render_view(frame, kind: str) -> bytes | None:
+    """One of the three pictures, drawn from the latest frame.
+
+    Drawn on request rather than per capture: most frames are never looked at,
+    and the encode costs more than the capture it would be competing with.
+    """
+    import numpy as np
+    from .viewer import false_colour, thermal_over_visual
+
+    thermal = frame.thermal
+    values = thermal.values
+    low, high = float(np.percentile(values, 1)), float(np.percentile(values, 99))
+    high = max(high, low + 1e-3)
+    if kind == "thermal":
+        return _jpeg(false_colour(values, low, high))
+    if frame.rgbd is None:
+        return None
+    if kind == "visual":
+        return _jpeg(frame.rgbd.rgb)
+    if kind == "depth":
+        # Near is bright. Pixels with no depth stay black, which is the thing
+        # worth seeing: they are where a finding cannot be placed.
+        depth = frame.rgbd.depth_m
+        usable = np.isfinite(depth) & (depth > 0)
+        if not usable.any():
+            return _jpeg(np.zeros(depth.shape + (3,), dtype=np.uint8))
+        near, far = float(np.percentile(depth[usable], 2)), float(np.percentile(depth[usable], 98))
+        scaled = np.clip((depth - near) / max(far - near, 1e-6), 0.0, 1.0)
+        import matplotlib
+        painted = matplotlib.colormaps["viridis"](1.0 - scaled)[..., :3]
+        painted[~usable] = 0.0
+        return _jpeg((painted * 255).astype(np.uint8))
+    if kind == "overlay":
+        blended, _box = thermal_over_visual(values, thermal.intrinsics,
+                                            frame.rgbd.rgb, frame.rgbd.intrinsics,
+                                            low=low, high=high)
+        return _jpeg(blended)
+    return None
+
+
+class Console:
+    """One run at a time, started and stopped from the page."""
+
+    def __init__(self, runs_dir: Path | None = None):
+        self.token = secrets.token_urlsafe(24)
+        self.state = RunState()
+        self.runs = Path(runs_dir) if runs_dir else Path("runs")
+        self.thread = None
+        self.guard = threading.Lock()
+
+    def start(self, settings: Settings) -> dict:
+        with self.guard:
+            if self.thread is not None and self.thread.is_alive():
+                raise ValueError("A run is already going. End it before starting another.")
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            label = "demo" if settings.place == "demo" else "bringup"
+            output = self.runs / f"{label}-{stamp}"
+            self.state.reset(settings, output)
+            with self.state.lock:
+                self.state.running = True
+                self.state.started_at = time.monotonic()
+            self.thread = threading.Thread(target=self._run, args=(settings, output),
+                                           name="thermal-console-run", daemon=True)
+            self.thread.start()
+        return {"output": str(output)}
+
+    def stop(self) -> None:
+        with self.state.lock:
+            if self.state.running:
+                self.state.stop_requested = True
+
+    def _run(self, settings: Settings, output: Path) -> None:
+        watch = ConsoleWatch(self.state)
+        try:
+            if settings.place == "demo":
+                self._run_demo(settings, output, watch)
+            else:
+                from .bringup import run_bringup
+                run_bringup(settings.as_namespace(output), watch=watch)
+        except Exception as exc:               # noqa: BLE001 - the page is the report
+            import traceback
+            with self.state.lock:
+                self.state.error = f"{type(exc).__name__}: {exc}"
+                self.state.transcript.append(traceback.format_exc())
+        finally:
+            with self.state.lock:
+                self.state.running = False
+                self.state.finished_at = time.monotonic()
+                self.state.result = self._artifacts(output)
+
+    def _artifacts(self, output: Path) -> dict:
+        """What the run left behind, so the page can link to it."""
+        wanted = ("thermal-frame.png", "map-3d.png", "overview.png", "report.md",
+                  "findings.json", "route.json", "console.txt", "diagnostics.json",
+                  "inspection.rrd")
+        found = {}
+        for name in wanted:
+            path = output / name
+            if path.exists():
+                found[name] = str(path)
+        return {"output": str(output), "files": found}
+
+    def _run_demo(self, settings: Settings, output: Path, watch: ConsoleWatch) -> None:
+        """The offline demo, rendered frame by frame so the page has something to show.
+
+        The CLI's demo renders the whole walk and then prints. That is right for
+        a terminal and wrong here: a page that sits blank for half a minute and
+        then fills looks broken. Same scene, same pipeline, same files; the only
+        difference is that the frames arrive one at a time.
+        """
+        from .bringup import SEPARATOR, StopRequested, Transcript
+        from .detect import DetectorConfig
+        from .findings import PlausibleHeightBand
+        from .pipeline import inspect_frames
+        from .scene import classroom_scene
+        from .sensor import SensorModel
+        from .viewer import record_inspection, save_map_view, save_overview, save_thermal_frame
+        from dataclasses import replace
+
+        output.mkdir(parents=True, exist_ok=True)
+        say = Transcript(output / "console.txt", watch)
+        try:
+            say(SEPARATOR)
+            say("Offline demo: a simulated room. No robot is involved and nothing here")
+            say("was captured anywhere. This is what the output looks like.")
+            say("Nothing is named or classified: the output is warm regions and where")
+            say("they are, never what they are.")
+            say(SEPARATOR)
+            sensor = (SensorModel(blur_px=2.0, noise_c=0.35, nonuniformity_c=1.2)
+                      if settings.realistic else SensorModel())
+            scene = classroom_scene(frames=settings.frames, sensor=sensor)
+            say(scene.describe())
+            watch.phase(3, "rendering")
+            say("")
+            say(f"3. rendering {settings.frames} frames")
+
+            config = DetectorConfig()
+            if settings.delta is not None:
+                config = replace(config, delta_celsius=settings.delta,
+                                 delta_relative=settings.delta)
+            frames = []
+            try:
+                for frame in scene:
+                    frames.append(frame)
+                    cycle = float((frame.truth or {}).get("capture_cycle_s", 0.0) or 0.0)
+                    watch.capture(len(frames), settings.frames, "simulated", cycle, frame)
+                    if watch.stopping():
+                        raise StopRequested()
+                    if settings.chunk and len(frames) % settings.chunk == 0 and len(frames) > 1:
+                        try:
+                            watch.findings(inspect_frames(list(frames), "so far", config))
+                        except Exception:      # noqa: BLE001 - a preview never stops a run
+                            pass
+            except StopRequested:
+                say("   ending the demo as asked; writing what has been rendered")
+            if len(frames) < 2:
+                say("   fewer than two frames, so there is no walk to build a map from.")
+                return
+            say(f"   {len(frames)} frames rendered")
+            watch.phase(4, "building the map")
+            say("")
+            say("4. building the map")
+            run = inspect_frames(frames, scene.name, config, route=scene.true_route(),
+                                 height_band=PlausibleHeightBand(enabled=False))
+            watch.findings(run)
+            save_thermal_frame(run.frames[0].thermal, output / "thermal-frame.png")
+            save_map_view(run, output / "map-3d.png")
+            save_overview(run, output / "overview.png")
+            record_inspection(run, output)
+            say("")
+            say(f"{run.frame_detections} sightings became {len(run.findings)} places.")
+            say(f"everything is in {output}")
+            say("the same files a real run writes, drawn the same way.")
+            say(SEPARATOR)
+        finally:
+            say.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ThermalConsole/0.1"
+
+    @property
+    def console(self) -> Console:
+        return self.server.console
+
+    def log_message(self, format, *args):
+        # No robot address, no run path, no camera request in a log file.
+        pass
+
+    def _send(self, status, content_type, data, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; script-src 'self'; "
+            "style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, status, payload):
+        self._send(status, "application/json; charset=utf-8",
+                   json.dumps(payload).encode())
+
+    def _valid_host(self) -> bool:
+        host = self.headers.get("Host", "")
+        return host in (f"127.0.0.1:{self.server.server_port}",
+                        f"localhost:{self.server.server_port}")
+
+    def do_GET(self):
+        if not self._valid_host():
+            return self._json(403, {"error": "Invalid host"})
+        path = urlsplit(self.path).path
+        if path == "/":
+            page = (WEB / "index.html").read_text()
+            page = page.replace("__CONSOLE_TOKEN__", self.console.token)
+            page = page.replace("__POLL_MS__", str(POLL_HINT_MS))
+            return self._send(200, "text/html; charset=utf-8", page.encode())
+        if path in ("/console.css", "/console.js"):
+            kind = "text/css" if path.endswith(".css") else "text/javascript"
+            return self._send(200, kind + "; charset=utf-8", (WEB / path[1:]).read_bytes())
+        if path == "/favicon.svg":
+            return self._send(200, "image/svg+xml", (WEB / "favicon.svg").read_bytes())
+        if path == "/favicon.ico":
+            return self._send(204, "image/x-icon", b"")
+        if self.headers.get("X-Thermal-Token") != self.console.token:
+            return self._json(403, {"error": "Invalid local session"})
+        if path == "/api/state":
+            return self._json(200, self.console.state.snapshot())
+        if path == "/api/cloud":
+            # Fetched only while the panel is open, and separately from the
+            # state poll, because it is much the largest thing served here.
+            with self.console.state.lock:
+                cloud = list(self.console.state.cloud)
+                route = list(self.console.state.route_points)
+            return self._json(200, {"points": cloud, "route": route})
+        if path.startswith("/api/view/"):
+            kind = path.rsplit("/", 1)[-1].removesuffix(".jpg")
+            if kind not in ("visual", "thermal", "overlay", "depth"):
+                return self._json(404, {"error": "Not found"})
+            with self.console.state.lock:
+                frame = self.console.state.frame
+            if frame is None:
+                return self._json(404, {"error": "No frame yet"})
+            try:
+                data = render_view(frame, kind)
+            except Exception as exc:           # noqa: BLE001 - a picture never stops a run
+                return self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+            if data is None:
+                return self._json(404, {"error": "This frame carries no visual image"})
+            return self._send(200, "image/jpeg", data)
+        return self._json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if (not self._valid_host()
+                or self.headers.get("Origin") != f'http://{self.headers.get("Host")}'
+                or self.headers.get("X-Thermal-Token") != self.console.token):
+            return self._json(403, {"error": "Invalid local session"})
+        path = urlsplit(self.path).path
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json(400, {"error": "Bad request"})
+        if length > 64_000:
+            return self._json(413, {"error": "Too much"})
+        try:
+            data = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return self._json(400, {"error": "Bad request"})
+        if not isinstance(data, dict):
+            return self._json(400, {"error": "Bad request"})
+        try:
+            if path == "/api/start":
+                return self._json(200, self.console.start(Settings.from_request(data)))
+            if path == "/api/stop":
+                self.console.stop()
+                return self._json(200, {"stopping": True})
+        except ValueError as exc:
+            return self._json(409, {"error": str(exc)})
+        return self._json(404, {"error": "Not found"})
+
+
+def make_server(port: int = 0, runs_dir: Path | None = None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.console = Console(runs_dir=runs_dir)
+    server.daemon_threads = True
+    return server
+
+
+def run_console(args) -> int:
+    server = make_server(port=args.port, runs_dir=getattr(args, "runs_dir", None))
+    url = f"http://127.0.0.1:{server.server_port}/"
+    print("Thermal console, reading only. No lease, no E-stop, no movement commands.")
+    print("  Power on and stand the robot from the tablet. You drive; this watches.")
+    print(f"\n  {url}\n")
+    print("  Ctrl-C here closes the console. It does not stop the robot.")
+    if not getattr(args, "no_browser", False):
+        threading.Timer(0.3, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.console.stop()
+        server.server_close()
+    return 0

@@ -345,6 +345,12 @@ def _run_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_console(args: argparse.Namespace) -> int:
+    """The browser console. Nothing it serves can command the robot."""
+    from .console import run_console
+    return run_console(args)
+
+
 def _run_bringup(args: argparse.Namespace) -> int:
     """The first session with a robot, start to finish, in one command."""
     from .bringup import run_bringup
@@ -753,6 +759,18 @@ argv: list[str] | None = None) -> int:
     bringup.add_argument("--no-open", action="store_true",
                          help="do not launch the Rerun viewer at the end")
     bringup.set_defaults(handler=_run_bringup)
+
+    console = commands.add_parser(
+        "console",
+        help="a browser page on this laptop to start a run from and watch it, "
+             "instead of typing flags. Reads only, like everything else here")
+    console.add_argument("--port", type=int, default=0,
+                         help="local port; 0 chooses an available one")
+    console.add_argument("--no-browser", action="store_true",
+                         help="do not open the browser automatically")
+    console.add_argument("--runs-dir", type=str, default=None,
+                         help="where runs are written (default runs/)")
+    console.set_defaults(handler=_run_console)
 
     demo = commands.add_parser(
         "demo", help="no robot: render a simulated room or tunnel and write the same "
