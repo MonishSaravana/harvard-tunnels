@@ -65,8 +65,9 @@ warm thing is, and no output claims to.
 
 ## Setup
 
-macOS with Homebrew Python 3.14, which is what this has been run on. Python 3.11 or newer should
-work; nothing here is version-specific.
+Checked on macOS with Homebrew Python 3.15 and 3.14. Python 3.11 or newer should work; nothing
+here is version-specific. Nothing but the packages in `requirements.txt` is needed: no Spot SDK
+checkout, no model bundle, no robot.
 
 ```bash
 git clone https://github.com/MonishSaravana/harvard-tunnels.git && cd harvard-tunnels
@@ -81,7 +82,8 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 ```
 
 220 tests, all offline, no robot and no network. They take two to three minutes, most of it
-rendering synthetic frames.
+rendering synthetic frames. Some of them print `FAIL` lines from the bring-up transcript as they
+exercise its failure paths; the line that matters is `OK` at the end.
 
 ## Running it
 
