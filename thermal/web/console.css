@@ -336,3 +336,22 @@ body.running #setup h2 { margin-bottom: 11px; }
 @media (max-width: 1000px) {
   main { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- controls that do not move ---------- */
+/* Every variant of a line of explanation is rendered into the same grid cell,
+   so the block is always as tall as the longest one and nothing below it
+   shifts when the mode changes. A start button that moves between the glance
+   and the click is a missed click, and the moment it is missed is the moment
+   someone is standing next to a robot. */
+.stack { display: grid; }
+.stack > p { grid-area: 1 / 1; margin: 7px 0 0; }
+.stack > p:not(.on) { visibility: hidden; }
+
+/* The robot field stays in place for the offline demo rather than vanishing,
+   for the same reason. */
+.robot-only.dimmed { opacity: 0.45; }
+.robot-only.dimmed input { pointer-events: none; }
+
+/* A tile no robot is present to fill reads as broken unless it says so. */
+.num.unavailable { opacity: 0.5; }
+.num.unavailable .n { color: var(--subtle); }
