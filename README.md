@@ -81,7 +81,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover
 ```
 
-220 tests, all offline, no robot and no network. They take two to three minutes, most of it
+235 tests, all offline, no robot and no network. They take two to three minutes, most of it
 rendering synthetic frames. Some of them print `FAIL` lines from the bring-up transcript as they
 exercise its failure paths; the line that matters is `OK` at the end.
 
@@ -125,8 +125,19 @@ commands nothing:
 .venv/bin/python -m thermal check --host 192.168.80.3
 ```
 
+There is also a browser console on this laptop, if a page suits the moment better than flags. It
+serves on localhost, puts the choices behind labelled buttons and the live numbers in a fixed
+place instead of scrolling past, and commands nothing. Its "End the run" button is not an E-stop:
+it stops capturing and writes the report, which is what Ctrl-C does in a terminal.
+[What is in it and what is deliberately not](docs/thermal-console.md).
+
+```bash
+.venv/bin/python -m thermal console
+```
+
 On a robot, double-click **Start Thermal Inspection.command**. It asks where you are — a room (the
-default), a tunnel, a repeat visit, or the no-robot demo — then checks the machine, connects,
+default), a tunnel, a repeat visit, the no-robot demo, or the browser console — then checks the
+machine, connects,
 settles the byte order, runs the payload checks, captures, builds the map, opens the 3D view and
 writes one folder with everything in it. The one-page version for a first session is
 [the bring-up crib sheet](docs/bringup-crib-sheet.md).
@@ -148,10 +159,12 @@ those temperatures at all, since an unanswered reading is not a safe one.
 
 ```
 thermal/   the application: scene fixtures, detection, placement, addressing,
-           comparison, report, the live Spot source, and the command line
+           comparison, report, the live Spot source, the browser console and
+           the page it serves (thermal/web/), and the command line
 scope/     nine modules copied from the SCOPE console and used as a library
-tests/     220 tests, offline
-docs/      the plan, the bring-up crib sheet, and the hardware checklist
+tests/     235 tests, offline
+docs/      the plan, the bring-up crib sheet, the hardware checklist, the
+           parameters, and the console's design notes
 ```
 
 `scope/` is a copy of part of [SCOPE](https://github.com/MonishSaravana/boston-dynamics-spot-control-console),
