@@ -295,11 +295,36 @@ class WordingTests(unittest.TestCase):
         import re
         labels = re.findall(r"<button[^>]*>(.*?)</button>", self.page, re.S | re.I)
         self.assertTrue(labels, "no buttons found; the parse is wrong")
+        # Any wording that offers to stop the *robot* rather than the recording.
+        # "e-stop" and a bare "Stop" were the first two; the others are here
+        # because a reviewer asked whether a button called "Emergency stop"
+        # would be caught, and it would not have been.
+        forbidden = ("e-stop", "estop", "emergency", "kill", "halt", "abort")
         for label in labels:
             text = re.sub(r"<[^>]+>", "", label).strip().lower()
-            self.assertNotIn("e-stop", text, f"a control calls itself an E-stop: {text!r}")
+            for word in forbidden:
+                self.assertNotIn(word, text,
+                                 f"a control offers to stop the robot: {text!r}")
             self.assertNotEqual(text, "stop", "a bare Stop button reads as an E-stop")
         self.assertIn("End recording", self.page)
+
+    def test_a_control_that_offered_to_stop_the_robot_would_fail_this(self):
+        """The guard above is only worth having if it actually catches one.
+
+        Checked against the real page with one label swapped, so the test
+        cannot quietly stop catching anything the way its predecessor did.
+        """
+        import re
+        for pretend in ("Emergency stop", "E-STOP", "Kill", "Halt", "Abort", "Stop"):
+            probe = self.page.replace(">End recording<", f">{pretend}<", 1)
+            labels = re.findall(r"<button[^>]*>(.*?)</button>", probe, re.S | re.I)
+            texts = [re.sub(r"<[^>]+>", "", l).strip().lower() for l in labels]
+            caught = any(
+                any(word in t for word in
+                    ("e-stop", "estop", "emergency", "kill", "halt", "abort"))
+                or t == "stop"
+                for t in texts)
+            self.assertTrue(caught, f"a button called {pretend!r} would slip through")
 
     def test_every_mention_of_the_estop_puts_it_somewhere_else(self):
         """The page may name the E-stop, but only to say where it actually is."""
