@@ -565,9 +565,16 @@ def thermal_over_visual(values: np.ndarray, thermal_K, rgb: np.ndarray, visual_K
     they judged it at. It does not make this a measurement, and nothing
     downstream reads it.
 
-    The IR lens is much narrower than the visual one, so the thermal only covers
-    a box in the middle of the frame. The box comes back with the image, because
-    a viewer who does not know it is there reads the uncovered edges as cold.
+    The box the thermal actually covers comes back with the image, because a
+    viewer who does not know where it ends reads the uncovered edges as cold.
+
+    That box used to be a narrow crop in the middle, and this docstring used to
+    say so. It was describing an assumed 32 degree IR lens; the datasheet says
+    69, which is nearly the depth camera's 70. Measured on a 640x480 visual
+    frame, coverage goes from 17.9% to 98.1% — so the thermal now covers almost
+    all of what the visual camera sees, and the box is a thin margin rather than
+    a centre crop. Anything written for an operator about how little the IR
+    lens takes in was wrong for the life of that constant.
     """
     import matplotlib
 

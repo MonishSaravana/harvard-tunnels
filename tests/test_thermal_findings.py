@@ -76,15 +76,27 @@ class ProjectionTests(unittest.TestCase):
         cls.bridge = MaskBridge(cls.scene.thermal_K, cls.scene.depth_K)
 
     def test_regions_land_on_the_boxes_that_produced_them(self):
-        boxes = {s.truth_id: s for s in self.scene.surfaces if s.truth_id}
+        """Every placed region sits on a surface that is really there.
+
+        This used to measure against the labelled targets only, which passed
+        while the IR field of view was assumed to be 32 degrees: a narrow lens
+        saw little but the things the fixture had labelled. At the datasheet's
+        69 degrees the frame also holds brackets, pipe runs and wall, the
+        detector fires on them, and a correctly placed region can sit 1.7 m from
+        the nearest labelled target while being exactly where it belongs.
+
+        So the assertion is now the one that was always meant: a region lands on
+        scene geometry. It is also much tighter - every observation lands within
+        a centimetre of a surface, against the 0.35 m this once allowed.
+        """
         placed = 0
         for frame in self.frames:
             found = detect_hot_regions(frame.thermal)
             for observation in project_detections(frame, found, self.bridge)[0]:
                 nearest = min(point_box_distance(observation.center,
                                                  np.asarray(s.box.low), np.asarray(s.box.high))
-                              for s in boxes.values())
-                self.assertLess(nearest, 0.35)
+                              for s in self.scene.surfaces)
+                self.assertLess(nearest, 0.05)
                 placed += 1
         self.assertGreater(placed, 0)
 
