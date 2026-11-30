@@ -87,6 +87,25 @@ exercise its failure paths; the line that matters is `OK` at the end.
 
 ## Running it
 
+There are two ways to drive it: a browser console, and the commands below. The console is the
+one to use at the robot.
+
+```bash
+.venv/bin/python -m thermal console
+```
+
+That serves a page on this laptop and prints its address. Room or tunnel is a labelled toggle
+that says what it changes, the knobs each carry a note on when to turn them, and one button
+starts the run. While it runs the page shows captures taken, seconds per capture, percent of
+pixels with depth, payload and battery temperature, and the findings count as it grows, with
+the visual, thermal, overlaid and depth views together and a point cloud of the walk. Rerun
+stays available as the full view.
+
+Nothing it serves can command the robot, and the import test walks `thermal/console.py` with
+everything else. Its **End the run** button stops capturing and writes the report: it is not an
+E-stop and the page says so. Why driving is not in it, and what the lease does and does not
+stop, is in [the console note](docs/thermal-console.md).
+
 Without a robot, the simulated room, which writes `thermal-frame.png` (one frame with a Celsius
 scale), `map-3d.png` (the room, the walk and the numbered places) and `overview.png`:
 
@@ -144,11 +163,24 @@ fails if any of them could move the robot, so that promise is checked rather tha
 stops itself if the payload or the robot gets too hot, and also if it stops being able to read
 those temperatures at all, since an unanswered reading is not a safe one.
 
+**Neither is the browser console.** Its **End the run** button stops capturing and writes the
+report, which is what Ctrl-C does in a terminal. It is labelled that way rather than "Stop"
+because there is nothing for it to stop: this application commands nothing.
+
+Driving from the tablet costs nothing here. The lease governs commanding the robot, not reading
+from it, so the tablet can hold the lease and the E-stop while this captures. Boston Dynamics'
+SDK documentation says so directly — "some services will only read information from the robot,
+and do not require a lease (e.g. image service or robot-state service)" — and the client code
+agrees, with no lease anywhere in the image, robot-state or Spot CAM media-log paths. That is
+read from documentation and code, not measured on a robot; what to watch on the first session
+is whether both clients connect at once at all.
+
 ## Layout
 
 ```
 thermal/   the application: scene fixtures, detection, placement, addressing,
-           comparison, report, the live Spot source, and the command line
+           comparison, report, the live Spot source, the command line, and the
+           browser console (thermal/console.py with its page in thermal/web/)
 scope/     nine modules copied from the SCOPE console and used as a library
 tests/     220 tests, offline
 docs/      the plan, the bring-up crib sheet, and the hardware checklist
