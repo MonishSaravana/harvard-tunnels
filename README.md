@@ -40,6 +40,10 @@ The pieces behind that:
   band is off, so a laptop on a desk is reported.
 - **Comparison** runs the same route against a previous run and classifies each finding as new,
   gone, grown, shrunk or unchanged.
+- **Stitching** reads a series of visits to one route as a single map: which places are in every
+  visit, which appeared, which went away, and which could not be matched with confidence. The
+  matching tolerance is derived from how far the robot had walked since it last saw an anchor
+  rather than fixed, and where it cannot decide, the output says so instead of merging.
 - **A heat abort** watches the payload's own thermometers and the robot's battery and motor
   temperatures, and stops when either passes a limit or stops answering.
 
@@ -121,6 +125,21 @@ Scoring and change detection:
 .venv/bin/python -m thermal compare --scenario grown
 ```
 
+Several visits to one route, read as one map. Give it run directories, earliest walk first:
+
+```bash
+.venv/bin/python -m thermal stitch runs/visit-1 runs/visit-2 runs/visit-3
+```
+
+`--demo` walks a synthetic series instead, with one thing appearing partway through and one
+repaired before the last visit, and scores the matching against that truth.
+[How runs are registered against each other, and what the output refuses to
+claim](docs/cross-run-stitching.md):
+
+```bash
+.venv/bin/python -m thermal stitch --demo
+```
+
 Before a robot session, this checks the machine, and the robot too if `--host` is given. It
 commands nothing:
 
@@ -165,12 +184,13 @@ drive/     keyboard driving: the lease, the command loop, and the checks that
            guard it. Separate from thermal/ on purpose, so the read-only test
            over that package keeps its meaning
 thermal/   the application: scene fixtures, detection, placement, addressing,
-           comparison, report, the live Spot source, the browser console and
-           the page it serves (thermal/web/), and the command line
+           comparison, cross-visit stitching, report, the live Spot source, the
+           browser console and the page it serves (thermal/web/), and the
+           command line
 scope/     nine modules copied from the SCOPE console and used as a library
 tests/     320 tests, offline
 docs/      the plan, the bring-up crib sheet, the hardware checklist, the
-           parameters, and the console's design notes
+           parameters, the console's design notes and the stitching design
 ```
 
 `scope/` is a copy of part of [SCOPE](https://github.com/MonishSaravana/boston-dynamics-spot-control-console),

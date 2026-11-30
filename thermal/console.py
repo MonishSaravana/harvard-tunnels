@@ -89,6 +89,16 @@ class Settings:
             except (TypeError, ValueError):
                 return default
 
+        # route and previous reach no working code: `bringup` has no --route or
+        # --previous and `run_bringup` reads neither, so anything sent here
+        # would be accepted and then silently ignored. Refusing is the honest
+        # answer until a repeat visit is actually startable from the page.
+        for unsupported in ("route", "previous"):
+            if data.get(unsupported):
+                raise ValueError(
+                    f"{unsupported} is not supported yet: a repeat visit cannot be "
+                    f"started from this page. Use the launcher's third choice.")
+
         return cls(
             place=text("place", "room", {"room", "tunnel", "demo"}),
             host=text("host", "192.168.80.3"),
@@ -106,6 +116,16 @@ class Settings:
             previous=text("previous", ""),
         )
 
+    def remembered(self) -> dict:
+        """What is worth carrying to the next run. Never the password."""
+        return {"place": self.place, "host": self.host, "user": self.user,
+                "frames": self.frames, "period": self.period, "chunk": self.chunk,
+                "delta": self.delta, "mode": self.mode,
+                "max_payload_c": self.max_payload_c,
+                "max_battery_c": self.max_battery_c,
+                "max_motor_c": self.max_motor_c,
+                "realistic": self.realistic}
+
     def as_namespace(self, output: Path) -> argparse.Namespace:
         """The same namespace the CLI builds, so the run path is the one already tested."""
         return argparse.Namespace(
@@ -117,6 +137,8 @@ class Settings:
             max_motor_c=self.max_motor_c,
             tunnel=self.place == "tunnel", room=self.place == "room",
             no_height_band=False, no_open=True, no_recording=False,
+            # Carried for the live path; `bringup` has no --route/--previous and
+            # ignores both, so a repeat visit is not startable from here yet.
             route=self.route or None, previous=self.previous or None,
             expected_pan=None, expected_tilt=None, visual=None, depth=None,
             duration=None, place="room", realistic=self.realistic)
@@ -382,6 +404,30 @@ class Console:
         self.runs = Path(runs_dir) if runs_dir else Path("runs")
         self.thread = None
         self.guard = threading.Lock()
+        # Beside the runs rather than in the project: it is this machine's
+        # preference, not something to commit. Never holds a password.
+        self.settings_path = self.runs / ".console-settings.json"
+
+    def remembered(self) -> dict:
+        """The last settings used, or an empty dict if there are none to read.
+
+        A broken or hand-edited file is treated as absent. Losing a preference
+        is a shrug; refusing to start the console over it is not.
+        """
+        try:
+            saved = json.loads(self.settings_path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    def remember(self, settings: Settings) -> None:
+        """Keep the settings for next time. Failing to is never fatal."""
+        try:
+            self.runs.mkdir(parents=True, exist_ok=True)
+            self.settings_path.write_text(
+                json.dumps(settings.remembered(), indent=2) + "\n")
+        except OSError:
+            pass
 
     def start(self, settings: Settings) -> dict:
         with self.guard:
@@ -390,6 +436,7 @@ class Console:
             stamp = time.strftime("%Y%m%d-%H%M%S")
             label = "demo" if settings.place == "demo" else "bringup"
             output = self.runs / f"{label}-{stamp}"
+            self.remember(settings)
             self.state.reset(settings, output)
             with self.state.lock:
                 self.state.running = True
@@ -568,6 +615,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Invalid local session"})
         if path == "/api/state":
             return self._json(200, self.console.state.snapshot())
+        if path == "/api/settings":
+            return self._json(200, {"saved": self.console.remembered()})
         if path == "/api/cloud":
             # Fetched only while the panel is open, and separately from the
             # state poll, because it is much the largest thing served here.
@@ -616,6 +665,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/stop":
                 self.console.stop()
                 return self._json(200, {"stopping": True})
+            if path == "/api/settings":
+                self.console.remember(Settings.from_request(data))
+                return self._json(200, {"saved": self.console.remembered()})
         except ValueError as exc:
             return self._json(409, {"error": str(exc)})
         return self._json(404, {"error": "Not found"})

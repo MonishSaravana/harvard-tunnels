@@ -49,6 +49,25 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(code, 0, text)
             self.assertIn("places compared", text)
 
+    def test_several_runs_can_be_stitched_into_one_map(self):
+        with tempfile.TemporaryDirectory() as root:
+            folders = []
+            for index in range(3):
+                folder = Path(root) / f"visit-{index}"
+                run(["inspect", "--frames", "6", "--output", str(folder),
+                     "--no-recording", "--seed", str(1000 + index)])
+                folders.append(str(folder))
+            out = Path(root) / "stitched"
+            code, text = run(["stitch", *folders, "--output", str(out)])
+            self.assertEqual(code, 0, text)
+            self.assertIn("places across the series", text)
+            for name in ("places.md", "places.json", "stitched-map.png"):
+                self.assertTrue((out / name).exists(), f"{name} was not written")
+
+    def test_stitch_needs_two_runs_or_a_demo(self):
+        with self.assertRaises(SystemExit):
+            run(["stitch"])
+
     def test_compare_needs_something_to_compare(self):
         with self.assertRaises(SystemExit):
             run(["compare"])

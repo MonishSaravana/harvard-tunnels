@@ -601,3 +601,126 @@ def thermal_over_visual(values: np.ndarray, thermal_K, rgb: np.ndarray, visual_K
     rows, cols = np.nonzero(inside)
     box = (int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1)
     return out, box
+
+
+STATUS_COLOURS = {"in every visit": "#4a7fc1", "appeared": "#ec8034",
+                  "went away": "#8893a0", "intermittent": "#b07bc4",
+                  "unresolved": "#c2506a"}
+
+
+def _stitch_plan(axis, stitched, places) -> None:
+    """The route in its own coordinates: along the walk against offset to one side.
+
+    A stitched map is drawn in route coordinates rather than in any one visit's
+    odometry frame, because that frame is the thing the visits disagree about.
+    The route is a straight line here by construction, which is the point: every
+    visit is measured against it.
+    """
+    route = stitched.route
+    length = route.length_m if route else max(
+        (float(place.address[0]) for place in places), default=1.0)
+    axis.plot([0.0, length], [0.0, 0.0], color="#23dadb", linewidth=1.6, zorder=2)
+    for anchor in (route.anchors if route else []):
+        axis.axvline(anchor.along_m, color="#4a5260", linewidth=0.9, linestyle=":",
+                     zorder=1)
+        axis.annotate(anchor.name, (anchor.along_m, 1.72), rotation=90, fontsize=7,
+                      ha="right", va="top", color="#4a5260")
+    for number, place in enumerate(places, start=1):
+        along, across, _ = place.address
+        colour = STATUS_COLOURS.get(place.status, "#4a5260")
+        face = "none" if place.suppressed else colour
+        axis.scatter(along, across, s=240, marker="o", facecolor=face, edgecolor=colour,
+                     linewidths=1.8, zorder=5)
+        axis.annotate(str(number), (along, across), ha="center", va="center",
+                      fontsize=7.5, fontweight="bold", zorder=6,
+                      color=colour if place.suppressed else "white")
+    axis.set_xlabel("distance along the saved route (m). The dotted lines are its anchors; "
+                    "every visit is addressed against them.", fontsize=9)
+    axis.set_ylabel("offset to one side (m),\npositive to the left")
+    axis.set_ylim(-1.9, 1.9)
+    axis.grid(alpha=.15)
+
+
+def _visit_grid(axis, stitched, places, suffix) -> None:
+    """One row per visit, one column per place: what each walk made of each spot.
+
+    This is the part that answers the question a series is asked. A column that
+    is filled all the way down is a place that is always there; one that fills
+    partway down appeared, and one that empties went away.
+    """
+    from .repeat import format_delta
+
+    visits = stitched.visits
+    axis.set_xlim(0.5, len(places) + 0.5)
+    axis.set_ylim(len(visits) - 0.5, -0.5)
+    for row, visit in enumerate(visits):
+        for column, place in enumerate(places, start=1):
+            record = place.sightings.get(visit)
+            colour = STATUS_COLOURS.get(place.status, "#4a5260")
+            if record is None:
+                axis.scatter(column, row, s=120, marker="x", color="#c9ccd2",
+                             linewidths=1.2)
+                continue
+            axis.scatter(column, row, s=430, marker="s", facecolor=colour, alpha=.22,
+                         edgecolor=colour, linewidths=1.0)
+            axis.annotate(format_delta(record.peak_delta, stitched.units),
+                          (column, row), ha="center", va="center", fontsize=7,
+                          color="#2d3340")
+    axis.set_yticks(range(len(visits)))
+    axis.set_yticklabels(visits, fontsize=8)
+    axis.set_xticks(range(1, len(places) + 1))
+    axis.set_xticklabels([str(n) for n in range(1, len(places) + 1)], fontsize=8)
+    axis.set_xlabel(f"place, numbered along the walk. A cross is a visit that found "
+                    f"nothing there; a square is the peak in {suffix} over that "
+                    f"frame's background.")
+    axis.grid(alpha=.12)
+
+
+def save_stitched_map(stitched, path: Path) -> Path:
+    """Several visits to one route as a single picture.
+
+    Each run keeps its own overview; this is drawn only from the addresses and
+    the per-visit history, so nothing here depends on a run still having its
+    point cloud or its recording to hand.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from .stitch import UNRESOLVED
+
+    suffix = unit_suffix(stitched.units).strip()
+    places = stitched.places
+    figure = plt.figure(figsize=(13.5, 9.0))
+    grid = figure.add_gridspec(3, 1, height_ratios=[1.0, 0.95, 0.80], hspace=0.40,
+                               left=0.09, right=0.98, top=0.92, bottom=0.06)
+    plan = figure.add_subplot(grid[0])
+    cells = figure.add_subplot(grid[1])
+    listing = figure.add_subplot(grid[2])
+    listing.axis("off")
+
+    unresolved = len(stitched.with_status(UNRESOLVED))
+    name = stitched.route.name if stitched.route else "no saved route"
+    plan.set_title(f"{name}: {len(stitched.visits)} visits, {len(places)} "
+                   f"{'place' if len(places) == 1 else 'places'}"
+                   + (f", {unresolved} unresolved" if unresolved else ""), fontsize=10)
+    _stitch_plan(plan, stitched, places)
+    plan.legend(handles=[Line2D([], [], marker="o", linestyle="none", markersize=9,
+                                markerfacecolor=colour, markeredgecolor=colour,
+                                label=status)
+                         for status, colour in STATUS_COLOURS.items()],
+                loc="lower right", fontsize=8, ncol=5)
+    _visit_grid(cells, stitched, places, suffix)
+
+    lines = []
+    for number, place in enumerate(places, start=1):
+        slack = f"matched within {place.slack_m:.1f} m" if place.slack_m else "one visit only"
+        lines.append(f"{number}.  {place.status:14s} {place.describe()}   ({slack})")
+        for note in place.notes:
+            lines.append(f"      {note}")
+    for visit, why in stitched.excluded.items():
+        lines.append(f"-   {visit} is not on this map: {why}")
+    listing.text(0.0, 1.0, "\n".join(lines) or "no places to show",
+                 transform=listing.transAxes, va="top", ha="left", fontsize=8.0,
+                 family="monospace", color="#2d3340")
+    return _write_figure(figure, path)
