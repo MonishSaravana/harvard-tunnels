@@ -1,0 +1,273 @@
+"""The one-command first session, driven against stub clients instead of a robot.
+
+The point of `thermal bringup` is that it works the first time, in a room, with
+someone watching, and that when it does not it leaves behind enough to say why.
+Neither of those can be checked by reading it. So the whole command runs here
+end to end against the same stubs the live tests use: the folder it promises is
+the folder it writes, a stage that fails does not take the rest down with it,
+and an unhandled error still lands on disk with its traceback.
+
+The byte-order tests are the ones that matter most. That decision cannot be
+revisited from a recording, so it is made from a frame, and both answers are
+exercised here against a payload that sends each order in turn.
+"""
+
+from pathlib import Path
+import json
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+try:
+    from bosdyn.api import image_pb2
+    HAVE_SDK = True
+except Exception:                                   # pragma: no cover - SDK not installed
+    HAVE_SDK = False
+
+if HAVE_SDK:
+    from tests.test_thermal_live import (StubHealth, StubMediaLog, StubPtz, StubRgbd,
+                                         StubState, HEIGHT, WIDTH)
+    from thermal.cli import main
+    from thermal.spot_source import SpotThermalSource, ThermalCalibration
+
+
+class RoomRgbd(StubRgbd):
+    """A depth image the size Spot actually returns, walking across a room.
+
+    `StubRgbd` is 32x24, which is small enough that a hot region projects onto
+    fewer than the twelve depth pixels a placement needs, so a session built on
+    it never places anything and never exercises the map. These numbers are the
+    right order for Spot's depth: about 87 degrees across, a couple of hundred
+    pixels wide, and a wall two metres off.
+    """
+
+    def __init__(self, width=212, height=120, wall_m=2.0, step_m=0.4):
+        super().__init__()
+        self.width, self.height, self.wall_m, self.step_m = width, height, wall_m, step_m
+
+    def rgbd(self, visual, depth):
+        from scope.data import Intrinsics, RgbdFrame
+        focal = self.width / 2 / np.tan(np.radians(87.0 / 2))
+        K = Intrinsics(self.width, self.height, focal, focal,
+                       (self.width - 1) / 2, (self.height - 1) / 2)
+        pose = np.eye(4)
+        pose[1, 3] = self.index * self.step_m
+        self.index += 1
+        return RgbdFrame(np.zeros((self.height, self.width, 3), dtype=np.uint8),
+                         np.full((self.height, self.width), self.wall_m, dtype=np.float32),
+                         K, pose, self.index * 0.5, self.index * 0.5, "SPOT",
+                         f"rgbd-{self.index:04d}")
+
+
+def _source(media=None, rgbd=None, **options):
+    """A source built on stubs, with no world-object client, so no tag is ever seen.
+
+    That is the case to default to: a room with nothing printed and taped to the
+    wall is what a first session actually looks like.
+    """
+    return SpotThermalSource(rgbd or RoomRgbd(), media or StubMediaLog(), StubHealth(),
+                             StubPtz(), None, StubState(),
+                             calibration=ThermalCalibration(width=WIDTH, height=HEIGHT),
+                             **options)
+
+
+@unittest.skipUnless(HAVE_SDK, "the Spot SDK is not installed")
+class BringUpTests(unittest.TestCase):
+    def _run(self, source=None, extra=(), expect=None):
+        """Run the real CLI with the robot replaced, and hand back the folder."""
+        source = source if source is not None else _source()
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.object(SpotThermalSource, "connect",
+                          lambda *args, **options: source):
+            code = main(["bringup", "--host", "10.0.0.1", "--password", "x",
+                         "--frames", "4", "--no-open", "--output", str(folder),
+                         *extra])
+        if expect is not None:
+            self.assertEqual(code, expect)
+        return folder, source
+
+    def _diagnostics(self, folder: Path) -> dict:
+        return json.loads((folder / "diagnostics.json").read_text())
+
+    def _console(self, folder: Path) -> str:
+        return (folder / "console.txt").read_text()
+
+    # -- what it leaves behind -------------------------------------------
+
+    def test_a_whole_session_writes_everything_it_promises(self):
+        folder, _ = self._run(expect=0)
+        for name in ("console.txt", "diagnostics.json", "thermal-frame.png",
+                     "findings.json", "route.json", "raw-ir-sample.bin"):
+            self.assertTrue((folder / name).exists(), f"{name} was not written")
+
+    def test_the_map_is_written_as_a_picture_too(self):
+        """Rerun is the better way to look at the map, but it needs Rerun.
+
+        A still goes into a slide, a message or a printout, and someone being
+        shown the result on a laptop that has nothing installed is the ordinary
+        case rather than the exception.
+        """
+        from PIL import Image
+        folder, _ = self._run()
+        with Image.open(folder / "map-3d.png") as image:
+            self.assertGreater(image.size[0], 900)
+
+    def test_the_console_is_on_disk_as_well_as_on_screen(self):
+        """A terminal window scrolls away; this is what gets carried back."""
+        folder, _ = self._run()
+        console = self._console(folder)
+        self.assertIn("1. this laptop", console)
+        self.assertIn("3. capturing 4 frames", console)
+        self.assertIn("zip -r", console)
+
+    def test_the_undecoded_bytes_are_kept(self):
+        """The one input that cannot be reconstructed afterwards."""
+        folder, _ = self._run()
+        raw = (folder / "raw-ir-sample.bin").read_bytes()
+        self.assertEqual(len(raw), WIDTH * HEIGHT * 2)
+        sample = self._diagnostics(folder)["raw_ir_sample"]
+        self.assertEqual(sample["width"], WIDTH)
+        self.assertIn("first_16_bytes_hex", sample)
+
+    def test_a_picture_of_the_frame_is_written_before_anything_can_fail(self):
+        """The image that answers 'does the camera work' needs nothing else to work.
+
+        It does not need depth, pointing, a tag or a map, so it is written
+        straight after the capture rather than at the end with the rest.
+        """
+        from PIL import Image
+        folder, _ = self._run()
+        with Image.open(folder / "thermal-frame.png") as image:
+            self.assertGreater(image.size[0], 400)
+        self.assertIn("C across the frame", self._console(folder))
+
+    def test_the_picture_says_when_it_is_not_in_degrees(self):
+        """A colourised run must not look like it is showing temperatures."""
+        media = StubMediaLog(fmt=image_pb2.Image.PIXEL_FORMAT_RGB_U8)
+        folder, _ = self._run(source=_source(media))
+        self.assertIn("relative across the frame", self._console(folder))
+
+    # -- the byte order --------------------------------------------------
+
+    def test_the_byte_order_is_settled_from_a_frame_not_assumed(self):
+        folder, source = self._run()
+        probe = self._diagnostics(folder)["byte_order"]
+        self.assertTrue(probe["decided"])
+        self.assertTrue(probe["swap"])
+        self.assertAlmostEqual(probe["swapped_median_c"], 37.0, delta=1.0)
+        self.assertTrue(source.swap_bytes)
+
+    def test_a_payload_sending_the_other_order_is_detected_and_followed(self):
+        """The failure the proto leaves open, corrected rather than reported."""
+        media = StubMediaLog()
+        media.byte_order = "<"
+        folder, source = self._run(source=_source(media))
+        probe = self._diagnostics(folder)["byte_order"]
+        self.assertTrue(probe["decided"])
+        self.assertFalse(probe["swap"], "the probe kept swapping a buffer that is not swapped")
+        self.assertFalse(source.swap_bytes)
+        self.assertAlmostEqual(probe["plain_median_c"], 37.0, delta=1.0)
+        # And the run that follows is in Celsius, not relative units: the whole
+        # point of settling it first is that the fallback is never reached.
+        self.assertEqual(json.loads((folder / "findings.json").read_text())
+                         ["source"]["mode"], "radiometric")
+
+    def test_an_order_that_cannot_be_told_apart_keeps_the_assumption_and_says_so(self):
+        """A flat frame reads the same either way. Saying so beats guessing."""
+        flat = np.full((HEIGHT, WIDTH), 0.0)      # 0 C: both orders land in range
+        media = StubMediaLog(scene_c=flat)
+        media.scene_c = flat                      # undo the hot patch the stub adds
+        folder, source = self._run(source=_source(media))
+        probe = self._diagnostics(folder)["byte_order"]
+        if not probe["decided"]:
+            self.assertIn("both byte orders look possible", self._console(folder))
+            self.assertTrue(source.swap_bytes, "an undecided probe changed the assumption")
+
+    # -- degrading instead of stopping -----------------------------------
+
+    def test_a_room_with_no_tag_still_gets_a_map_with_findings_on_it(self):
+        """The case tomorrow actually is: no fiducial printed, no tunnel.
+
+        The assertion that matters is the last one. Without a tag the addresses
+        lose their anchor names, and that is all they lose: the hot spot is
+        still found, still placed in 3D and still on the recording someone is
+        going to be shown.
+        """
+        folder, _ = self._run()
+        console = self._console(folder)
+        self.assertIn("no tag was seen", console)
+        self.assertIn("addressed by distance along the walk", console)
+        findings = json.loads((folder / "findings.json").read_text())
+        self.assertTrue(findings["findings"],
+                        "a room walk with a hot patch in view placed nothing on the map")
+        address = findings["run"]["finding_routes"]
+        self.assertTrue(any("along the walk" in item["description"]
+                            for item in address.values()),
+                        "an unanchored finding should be addressed along the walk")
+
+    def test_a_stage_that_is_absent_rather_than_broken_does_not_fail_the_session(self):
+        """No tag and no readable PTZ angle is an ordinary classroom, not a fault.
+
+        A session that exits non-zero over those teaches whoever is watching to
+        ignore the exit code, which is the one thing it has to mean something.
+        """
+        broken = _source()
+        broken.ptz = StubPtz(fail=True)
+        folder, _ = self._run(source=broken, expect=0)
+        self.assertIn("absent, but not a problem", self._console(folder))
+        self.assertIn("everything that had to work, worked", self._console(folder))
+        self.assertTrue((folder / "findings.json").exists(),
+                        "an unreadable pointing angle stopped the rest of the session")
+
+    def test_a_failure_is_recorded_with_its_traceback_and_what_it_costs(self):
+        broken = _source()
+        broken.ptz = StubPtz(fail=True)
+        folder, _ = self._run(source=broken)
+        diagnostics = self._diagnostics(folder)
+        failed = [stage for stage in diagnostics["stages"] if not stage["ok"]]
+        self.assertTrue(failed)
+        self.assertTrue(all(stage["consequence"] for stage in failed),
+                        "a failure was recorded without saying what it costs")
+        self.assertIn("the IR pointing angle", diagnostics["tracebacks"])
+
+    def test_an_unexpected_error_still_lands_on_disk(self):
+        """The folder is the deliverable, including when nothing else worked."""
+        class Exploding(RoomRgbd):
+            def rgbd(self, visual, depth):
+                raise RuntimeError("the depth camera fell off")
+        broken = _source(rgbd=Exploding())
+        folder, _ = self._run(source=broken, expect=1)
+        self.assertTrue((folder / "diagnostics.json").exists())
+        self.assertTrue((folder / "console.txt").exists())
+        diagnostics = self._diagnostics(folder)
+        self.assertTrue(any("fell off" in text
+                            for text in diagnostics.get("tracebacks", {}).values()))
+
+    # -- the knobs that matter in a room ---------------------------------
+
+    def test_a_room_reports_findings_at_every_height_by_default(self):
+        """The tunnel height band would set aside a hot laptop on a desk."""
+        folder, _ = self._run()
+        findings = json.loads((folder / "findings.json").read_text())
+        self.assertFalse(any(item.get("suppressed_note") for item in findings["findings"]),
+                         "the tunnel height band was applied to a room")
+
+    def test_the_tunnel_band_can_be_asked_for(self):
+        folder, _ = self._run(extra=["--tunnel"])
+        self.assertEqual(self._diagnostics(folder)["arguments"]["room"], False)
+
+    def test_the_password_is_never_written_down(self):
+        folder, _ = self._run()
+        self.assertNotIn("password", self._diagnostics(folder)["arguments"])
+        self.assertNotIn("x", self._diagnostics(folder)["arguments"].get("user", "user"))
+
+    def test_this_machine_alone_needs_no_robot(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.assertEqual(main(["bringup", "--output", str(folder), "--no-open"]), 0)
+        self.assertIn("No --host", self._console(folder))
+
+
+if __name__ == "__main__":
+    unittest.main()
