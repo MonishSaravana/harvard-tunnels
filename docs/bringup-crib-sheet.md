@@ -32,10 +32,17 @@ It asks where you are:
 | **2  In a tunnel** | a steam tunnel, pipework overhead | Only findings 1.0 to 2.1 m off the floor are reported. The rest are set aside with the reason kept, not deleted. |
 | **3  Repeat visit** | you have a route saved from an earlier run | Measures against that route and says what changed. |
 | **4  Show me first** | no robot, any time | Renders a simulated room. Nothing is captured and nothing is connected to. |
+| **5  Open the page** | you would rather click than read a terminal | Opens a browser console on this laptop. Same choices as buttons, the knobs labelled, and the numbers worth watching in one place. It reads only, like the rest. |
 
 Press Return for a room. That is the whole procedure: it checks the laptop,
 connects, settles the byte order, runs the payload checks, captures 24 frames,
 builds the map, opens the 3D view, and writes one folder with everything in it.
+
+**The page is not an E-stop either.** Closing it, or closing the terminal window
+that keeps it running, stops the recording and nothing else. "End the run" on
+the page stops capturing and writes the report, which is what Ctrl-C does here.
+The tablet keeps the E-stop. The page cannot do a repeat visit: choice 3 is a
+terminal run, not a page one.
 
 Walk the robot slowly while it captures, or leave it standing and pan the
 camera from the tablet. Either works. The camera sees a 32 degree cone, so it
