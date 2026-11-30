@@ -1,0 +1,153 @@
+# The thermal console
+
+A page you open in a browser to start a run and watch it, instead of typing
+flags into a terminal. It serves from this laptop on localhost. Nothing in it
+commands the robot.
+
+```sh
+.venv/bin/python -m thermal console
+```
+
+It prints a URL and opens it. `--no-browser` leaves it closed, `--port` picks the port,
+`--runs-dir` says where runs go. For a look without a robot, choose the offline demo on
+the page: no robot is contacted.
+
+## What it is for
+
+The run already printed everything worth knowing; it printed it as a scrolling
+transcript, which is the wrong shape for watching. Numbers that matter — seconds
+per capture, percent with depth, payload temperature — arrive once and scroll
+away. The console puts those four or five numbers in a fixed place where they
+can be watched changing, and puts the knobs behind labelled controls so the
+choice is made by reading rather than by remembering a flag.
+
+It does not replace the transcript. The same `console.txt`, `diagnostics.json`
+and report are written exactly as before, and the transcript is echoed into the
+page as well, because that is what gets zipped and carried back when something
+goes wrong.
+
+## Driving, and the belief underneath it
+
+The request for WASD inside this application rested on a belief: that a tablet
+holding the lease stops a laptop from reading images, so the laptop has to do
+the driving if it is going to capture anything.
+
+That belief is wrong, and the Spot SDK's own documentation says so directly. This repository
+ships no SDK checkout, so the quote below was read from `spot-sdk/docs/concepts/lease_service.md`
+in a local checkout of SDK 5.2.0:
+
+> Services which command or control the robot require a lease. [...] Note, some
+> services will only read information from the robot, and do not require a lease
+> (e.g. image service or robot-state service).
+
+The code agrees. `bosdyn/client/image.py`, `bosdyn/client/robot_state.py` and
+`bosdyn/client/spot_cam/media_log.py` contain no reference to a lease at all;
+`bosdyn/client/robot_command.py` contains twenty-six. At the protocol level
+`GetImageRequest` has no lease field, while `RobotCommandRequest` carries one as
+field 2.
+
+So the tablet can hold the lease, keep the E-stop and drive, while this
+application reads images at the same time. That is the arrangement the bring-up
+crib sheet already describes, and it is the one to use.
+
+**This has not been checked against a robot.** It is read from Boston Dynamics'
+documentation and from the structure of their client code, which is strong
+evidence about an interface and not a measurement. The thing to watch on the
+first hardware session is whether both clients connect at once at all — a
+concurrent-connection limit would show up as a refused connection, not as a
+lease error, and would be a different problem with a different fix.
+
+Two smaller caveats, neither of which a lease would explain: the thermal path
+stores and deletes log points on the Spot CAM payload, which is a write to the
+payload's own storage rather than a robot command, and nothing else is expected
+to be using that; and if the tablet is streaming video hard over the same
+wireless link, the capture rate is the number to watch, not the lease.
+
+## The architecture, and why driving is not in here
+
+Driving is **not** in the thermal application, and the console does not add it.
+Of the three options considered:
+
+**(a) A separate driving module the console starts alongside the run.** This
+keeps `thermal/` read-only in the narrow sense the import test checks, while
+putting a second thing that can command the robot on the laptop. The test would
+pass and the property it exists to protect would be gone. Rejected: it is the
+shape of change that defeats a check without disagreeing with it.
+
+**(b) Reuse the SCOPE console for driving.** Driving already works there,
+correctly, including every safety behaviour this project requires.
+
+**(c) Chosen: the thermal console reads, SCOPE drives, and they stay separate
+processes.** This is (b) with the integration kept deliberately thin. The
+thermal console links to SCOPE and reports whether it is reachable. It does not
+proxy commands to it, because a proxy is a command path with extra steps.
+
+The reasoning:
+
+- The necessity argument is gone. Driving in this application was wanted because
+  of a constraint that does not exist. What is left is convenience — one page
+  rather than two — and that is not worth what it costs below.
+- The drive safety machinery in `scope_web.py` is the most safety-critical code
+  in this project: fresh readiness before every command, zero velocity on key
+  release and on Stop, on focus loss, on failure and on shutdown, a movement
+  expiry measured in a fraction of a second, single-controller arbitration, and
+  a control epoch that invalidates a stale browser tab. Copying that into a
+  second process does not give two safe systems. It gives two things that can
+  command the robot with nothing arbitrating between them, which is worse than
+  one.
+- `thermal/console.py` lives inside `thermal/`, so the existing import test
+  walks it like every other module. The read-only property is not preserved by
+  keeping the console outside the test's reach; it is preserved by the console
+  genuinely not importing anything that can move the robot, and still checked.
+
+The practical consequence: on the first hardware session, drive from the tablet.
+That is what the crib sheet already says, and the lease finding above means it
+costs nothing.
+
+## Stop is not an E-stop
+
+The console has no Stop button that stops the robot, because it cannot stop the
+robot and a button that looked like it could would be worse than none.
+
+It has **End the run**, which stops capturing and writes the report — the same
+thing Ctrl-C does in the terminal. The page says so next to the button. The
+E-stop stays on the tablet, where the lease is.
+
+This matters more here than in SCOPE, where the GUI Stop at least zeroes
+velocity on something the console is itself commanding. Here there is nothing to
+zero.
+
+## What it shows
+
+Live, while a run is going:
+
+| | Where it comes from |
+| --- | --- |
+| captures taken, and of how many | the capture loop |
+| seconds per capture | `source.status()`, the number that decides walk versus stop-and-capture |
+| percent of pixels with depth | the payload checks; below about 30% and findings will not place |
+| payload and battery temperature | the same readings the heat abort uses |
+| findings so far | what `--chunk` already computes every few captures |
+| the checklist | each `Stage`, with `ok`, `FAIL` or `--` as the transcript prints it |
+
+The camera area shows the visual frame, the thermal frame, and the two overlaid
+through `thermal.viewer.thermal_over_visual`. It is collapsed by default and
+folds away, because it is the part that would otherwise take the whole page and
+it is not where the answer is.
+
+The map is a plan view drawn in the browser from the route and the findings:
+the walk as a line, findings as numbered marks. It is deliberately less than
+Rerun. Rerun stays — the run writes `inspection.rrd` as before and the page
+links to it as the full view.
+
+## What is not in it
+
+- **Driving.** Above.
+- **Cross-run map stitching.** Proposed separately. The groundwork is there
+  (`thermal/route.py`, `--route`, `--previous`, the `compare` command), and the
+  console exposes the repeat-visit path, but stitching several runs into one map
+  is a different piece of work with its own questions about what to do when two
+  routes disagree. Folding it in here would have meant doing it badly.
+- **Any control of the robot at all**, including posture, power and the camera's
+  own pan and tilt. The PTZ is readable and is read; pointing it is the tablet's
+  job.
