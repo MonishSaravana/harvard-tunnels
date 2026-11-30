@@ -14,11 +14,6 @@ const POLL_MS = Number(document.body.dataset.poll) || 700;
 
 const $ = (id) => document.getElementById(id);
 
-const PLACES = {
-  room: 'A classroom, lab, workshop, anywhere indoors. Warm things at any height are reported, so a laptop on a desk counts. No AprilTag expected.',
-  tunnel: 'A steam tunnel with pipework overhead. Only findings 1.00 to 2.10 m off the floor are reported. The rest are set aside with the reason kept, not deleted.',
-  demo: 'No robot at all. Renders a simulated room and writes the same pictures a real run writes, so you can see the output before you need it.',
-};
 
 const FILE_NOTES = {
   'thermal-frame.png': 'one frame, with a scale and the hottest point marked',
@@ -63,13 +58,21 @@ function choosePlace(next) {
     button.classList.toggle('on', on);
     button.setAttribute('aria-checked', String(on));
   }
-  $('place-explain').textContent = PLACES[next];
   const demo = next === 'demo';
-  for (const node of document.querySelectorAll('.robot-only')) node.classList.toggle('hidden', demo);
+  // Every variant is already in the page; showing one is a class, not a
+  // rewrite, so the block keeps the height of its longest line and the start
+  // button below it never moves.
+  for (const stack of document.querySelectorAll('.stack')) {
+    for (const line of stack.children) {
+      line.classList.toggle('on', line.dataset.place === next);
+    }
+  }
+  // The robot field is dimmed rather than removed, for the same reason.
+  for (const node of document.querySelectorAll('.robot-only')) {
+    node.classList.toggle('dimmed', demo);
+    for (const field of node.querySelectorAll('input')) field.disabled = demo;
+  }
   for (const node of document.querySelectorAll('.demo-only')) node.classList.toggle('hidden', !demo);
-  $('go-note').textContent = demo
-    ? 'No robot is touched. Everything is written to a folder on this laptop.'
-    : 'Nothing is sent anywhere. Everything is written to a folder on this laptop.';
   $('start').textContent = demo ? 'Show me' : 'Start the run';
 }
 
@@ -112,6 +115,22 @@ function drawNumbers(state) {
   const near = (value, limit) => value !== null && limit && value >= limit - 3;
   $('n-payload').parentElement.classList.toggle('warn', near(state.payload_c, state.limits.payload));
   $('n-battery').parentElement.classList.toggle('warn', near(state.battery_c, state.limits.battery));
+
+  // Four of these can only be filled by a robot. In the offline demo they stay
+  // empty, which is correct and looks identical to broken unless it is said.
+  const note = $('numbers-note');
+  for (const tile of document.querySelectorAll('[data-needs-robot]')) {
+    tile.classList.toggle('unavailable', Boolean(state.demo));
+  }
+  if (state.demo) {
+    note.hidden = false;
+    note.textContent = 'The offline demo contacts no robot, so the timing, depth and temperature readings stay empty. Everything else is real output.';
+  } else if (state.running || state.result) {
+    note.hidden = false;
+    note.textContent = 'Under 1 s per capture means you can walk and capture. Several seconds means stop at points. Below about 30% with depth, hot spots will not place.';
+  } else {
+    note.hidden = true;
+  }
 
   const share = state.wanted ? Math.min(1, state.captures / state.wanted) : 0;
   $('progress').style.width = `${share * 100}%`;
@@ -458,6 +477,12 @@ function drawState(state) {
   $('stop').hidden = !state.running;
   for (const node of document.querySelectorAll('#setup-form input, #setup-form select, #place button')) {
     node.disabled = state.running;
+  }
+  // Re-apply the demo's own dimming, which the line above would otherwise undo.
+  if (!state.running) {
+    for (const node of document.querySelectorAll('.robot-only')) {
+      for (const field of node.querySelectorAll('input')) field.disabled = place === 'demo';
+    }
   }
 
   drawNumbers(state);

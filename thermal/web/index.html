@@ -37,7 +37,11 @@
         <button type="button" role="radio" data-place="tunnel" aria-checked="false">In a tunnel</button>
         <button type="button" role="radio" data-place="demo" aria-checked="false">Show me first</button>
       </div>
-      <p class="explain" id="place-explain"></p>
+      <div class="explain stack" id="place-explain">
+        <p data-place="room" class="on">A classroom, lab, workshop, anywhere indoors. Warm things at any height are reported, so a laptop on a desk counts. No AprilTag expected.</p>
+        <p data-place="tunnel">A steam tunnel with pipework overhead. Only findings 1.00 to 2.10 m off the floor are reported. The rest are set aside with the reason kept, not deleted.</p>
+        <p data-place="demo">No robot at all. Renders a simulated room and writes the same pictures a real run writes, so you can see the output before you need it.</p>
+      </div>
     </div>
 
     <div class="field robot-only">
@@ -46,7 +50,11 @@
         <input id="host" value="192.168.80.3" spellcheck="false" aria-label="Robot address">
         <input id="user" value="user" spellcheck="false" aria-label="Robot username">
       </div>
-      <p class="explain">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
+      <div class="explain stack">
+        <p data-place="room" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
+        <p data-place="tunnel" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
+        <p data-place="demo">Not used by the offline demo, which contacts no robot.</p>
+      </div>
     </div>
 
     <details class="knobs">
@@ -111,7 +119,11 @@
       <button id="start" class="primary">Start the run</button>
       <button id="stop" class="danger" hidden>End the run</button>
     </div>
-    <p class="explain" id="go-note">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
+    <div class="explain stack" id="go-note">
+      <p data-place="room" class="on">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
+      <p data-place="tunnel" class="on">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
+      <p data-place="demo">No robot is touched. Everything is written to a folder on this laptop.</p>
+    </div>
     <p class="estop">This page cannot stop the robot. <b>End the run</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
     </div>
   </section>
@@ -121,12 +133,13 @@
 
     <div class="numbers">
       <div class="num"><div class="n" id="n-captures">&mdash;</div><div class="k">captures</div></div>
-      <div class="num"><div class="n" id="n-cycle">&mdash;</div><div class="k">s per capture</div></div>
-      <div class="num"><div class="n" id="n-depth">&mdash;</div><div class="k">% with depth</div></div>
-      <div class="num"><div class="n" id="n-payload">&mdash;</div><div class="k">payload C</div></div>
-      <div class="num"><div class="n" id="n-battery">&mdash;</div><div class="k">battery C</div></div>
+      <div class="num" data-needs-robot><div class="n" id="n-cycle">&mdash;</div><div class="k">s per capture</div></div>
+      <div class="num" data-needs-robot><div class="n" id="n-depth">&mdash;</div><div class="k">% with depth</div></div>
+      <div class="num" data-needs-robot><div class="n" id="n-payload">&mdash;</div><div class="k">payload C</div></div>
+      <div class="num" data-needs-robot><div class="n" id="n-battery">&mdash;</div><div class="k">battery C</div></div>
       <div class="num"><div class="n" id="n-findings">&mdash;</div><div class="k">places found</div></div>
     </div>
+    <p class="explain" id="numbers-note" hidden></p>
     <div class="progress"><div class="bar-fill" id="progress"></div></div>
 
     <div class="dock" id="dock">
