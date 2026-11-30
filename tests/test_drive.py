@@ -1,0 +1,335 @@
+"""Driving, exercised with stub clients instead of a robot.
+
+Nothing here talks to a robot. What is checked is the part that cannot be
+inspected afterwards: the order of the safety checks, and that every way of
+losing the operator's attention ends with the robot being told to stop.
+
+A test that only proved "a held key sends a command" would pass against a
+version with none of the guards in it. So most of this is about the cases where
+a command must *not* go out.
+"""
+
+import threading
+import time
+import unittest
+
+from drive import (COMMAND_DURATION_S, DEFAULT_SPEED_MS, MAX_SPEED_MS, MIN_SPEED_MS,
+                   DriveSession, EstopNotHeld, NotStanding, clamp_speed, velocity_for)
+from drive.session import PRESENCE_TIMEOUT_S
+
+
+class StubCommandClient:
+    """Records what would have been sent, and can be made to fail."""
+
+    def __init__(self, fail=False):
+        self.sent = []
+        self.fail = fail
+
+    def robot_command(self, command=None, end_time_secs=None, timeout=None):
+        if self.fail:
+            raise RuntimeError("the robot said no")
+        self.sent.append({"end_time_secs": end_time_secs, "timeout": timeout})
+
+    @property
+    def moves(self):
+        """Commands that asked for motion, as (forward, left) pairs."""
+        return [m for m in self.sent]
+
+
+class StubEstop:
+    def __init__(self, live=True, raises=False):
+        self.live, self.raises, self.asked = live, raises, 0
+
+    def get_status(self, timeout=None):
+        self.asked += 1
+        if self.raises:
+            raise RuntimeError("no estop service")
+        return self.live
+
+
+class StubState:
+    def __init__(self, moving=False, raises=False):
+        self.moving, self.raises, self.asked = moving, raises, 0
+
+    def get_robot_state(self, timeout=None):
+        self.asked += 1
+        if self.raises:
+            raise RuntimeError("no state")
+        speed = 1.0 if self.moving else 0.0
+
+        class Vector:
+            x = speed
+            y = 0.0
+            z = 0.0
+
+        class Velocity:
+            linear = Vector()
+            angular = Vector()
+
+        class Kinematic:
+            velocity_of_body_in_odom = Velocity()
+
+        class State:
+            kinematic_state = Kinematic()
+
+        return State()
+
+
+def session(estop_live=True, moving=False, fail=False):
+    """A session wired to stubs, with the real estop_active patched past.
+
+    `estop_active` reads a protobuf in the real thing; the stub returns a bool,
+    so the gate is pointed at the stub's answer directly.
+    """
+    sess = DriveSession(StubCommandClient(fail=fail), StubEstop(live=estop_live),
+                        StubState(moving=moving))
+    sess.estop_is_live = lambda: bool(sess.estop_client.get_status())
+    return sess
+
+
+class VelocityTests(unittest.TestCase):
+    """Pure arithmetic, so it can be checked exactly."""
+
+    def test_nothing_held_is_nothing_commanded(self):
+        self.assertEqual(velocity_for(set(), 0.2), (0.0, 0.0))
+
+    def test_forward_is_the_speed_limit(self):
+        self.assertEqual(velocity_for({"w"}, 0.2), (0.2, 0.0))
+
+    def test_the_arrow_keys_do_what_the_letters_do(self):
+        self.assertEqual(velocity_for({"up"}, 0.2), velocity_for({"w"}, 0.2))
+        self.assertEqual(velocity_for({"left"}, 0.2), velocity_for({"a"}, 0.2))
+
+    def test_opposite_keys_cancel(self):
+        """A hand resting across the keyboard must not drive."""
+        self.assertEqual(velocity_for({"w", "s"}, 0.2), (0.0, 0.0))
+        self.assertEqual(velocity_for({"a", "d"}, 0.2), (0.0, 0.0))
+
+    def test_a_diagonal_does_not_exceed_the_limit(self):
+        forward, left = velocity_for({"w", "a"}, 0.3)
+        self.assertAlmostEqual((forward ** 2 + left ** 2) ** 0.5, 0.3, places=6)
+
+    def test_keys_that_are_not_driving_keys_are_ignored(self):
+        self.assertEqual(velocity_for({"q", "escape", "w"}, 0.2), (0.2, 0.0))
+
+    def test_the_speed_is_clamped_however_it_arrives(self):
+        self.assertEqual(clamp_speed(99.0), MAX_SPEED_MS)
+        self.assertEqual(clamp_speed(0.0), MIN_SPEED_MS)
+        self.assertEqual(clamp_speed(-5.0), MIN_SPEED_MS)
+        self.assertEqual(clamp_speed("fast"), DEFAULT_SPEED_MS)
+        self.assertEqual(clamp_speed(float("nan")), DEFAULT_SPEED_MS)
+
+    def test_a_clamped_speed_is_what_actually_gets_used(self):
+        """Clamping the setting and then ignoring it would be worse than neither."""
+        forward, _ = velocity_for({"w"}, 99.0)
+        self.assertEqual(forward, MAX_SPEED_MS)
+
+
+class ArmingTests(unittest.TestCase):
+    """Nothing moves until the robot has said, just now, that it is ready."""
+
+    def test_no_estop_means_no_driving(self):
+        sess = session(estop_live=False)
+        with self.assertRaises(EstopNotHeld):
+            sess.arm()
+        self.assertFalse(sess.armed)
+
+    def test_the_estop_message_says_what_to_do_about_it(self):
+        sess = session(estop_live=False)
+        try:
+            sess.arm()
+        except EstopNotHeld as exc:
+            self.assertIn("E-stop window", str(exc))
+
+    def test_a_moving_robot_is_not_armed(self):
+        sess = session(moving=True)
+        with self.assertRaises(NotStanding):
+            sess.arm()
+        self.assertFalse(sess.armed)
+
+    def test_the_estop_is_checked_before_the_body(self):
+        """No point reading the body if nothing may be commanded anyway."""
+        sess = session(estop_live=False, moving=True)
+        with self.assertRaises(EstopNotHeld):
+            sess.arm()
+        self.assertEqual(sess.state_client.asked, 0)
+
+    def test_a_standing_robot_with_a_live_estop_arms(self):
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        self.assertTrue(sess.armed)
+
+    def test_the_estop_is_read_again_every_time_rather_than_remembered(self):
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        first = sess.estop_client.asked
+        sess.disarm()
+        sess.estop_client.live = False
+        with self.assertRaises(EstopNotHeld):
+            sess.arm()
+        self.assertGreater(sess.estop_client.asked, first)
+
+    def test_an_unreadable_state_is_not_treated_as_standing(self):
+        sess = DriveSession(StubCommandClient(), StubEstop(), StubState(raises=True))
+        sess.estop_is_live = lambda: True
+        self.assertFalse(sess.is_standing_and_still())
+
+
+class KeyTests(unittest.TestCase):
+    def test_keys_are_ignored_until_armed(self):
+        sess = session()
+        sess.set_keys({"w"})
+        self.assertEqual(sess.snapshot()["keys"], [])
+
+    def test_keys_are_taken_once_armed(self):
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        sess.set_keys({"w", "a"})
+        self.assertEqual(sess.snapshot()["keys"], ["a", "w"])
+
+    def test_released_clears_the_keys_whatever_was_sent(self):
+        """The browser says released on blur, so this must win over the set."""
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        sess.set_keys({"w"})
+        sess.set_keys({"w"}, released=True)
+        self.assertEqual(sess.snapshot()["keys"], [])
+
+    def test_a_key_that_is_not_a_driving_key_never_lands(self):
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        sess.set_keys({"w", "shift", "f1"})
+        self.assertEqual(sess.snapshot()["keys"], ["w"])
+
+
+class StoppingTests(unittest.TestCase):
+    """Every way of losing the operator ends with the robot being told to stop."""
+
+    def armed_session(self):
+        sess = session()
+        sess.arm()
+        self.addCleanup(sess.close)
+        return sess
+
+    def test_a_held_key_sends_commands(self):
+        sess = self.armed_session()
+        sess.set_keys({"w"})
+        deadline = time.monotonic() + 2.0
+        while not sess.command_client.sent and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(sess.command_client.sent, "a held key sent nothing")
+
+    def test_every_command_carries_the_short_expiry(self):
+        """If this program dies, the robot stops on its own. That is the guarantee."""
+        sess = self.armed_session()
+        sess.set_keys({"w"})
+        deadline = time.monotonic() + 2.0
+        while not sess.command_client.sent and time.monotonic() < deadline:
+            time.sleep(0.02)
+        for command in sess.command_client.sent:
+            self.assertLessEqual(command["end_time_secs"] - time.time(),
+                                 COMMAND_DURATION_S + 0.05)
+
+    def test_disarming_zeroes_and_locks(self):
+        sess = self.armed_session()
+        sess.set_keys({"w"})
+        sess.disarm("Stop")
+        self.assertFalse(sess.armed)
+        self.assertEqual(sess.snapshot()["keys"], [])
+
+    def test_a_browser_that_goes_quiet_is_disarmed(self):
+        """A tab that stops reporting is a tab nobody is watching."""
+        sess = self.armed_session()
+        sess.set_keys({"w"})
+        with sess.lock:
+            sess.last_presence = time.monotonic() - (PRESENCE_TIMEOUT_S + 1.0)
+        deadline = time.monotonic() + 2.0
+        while sess.armed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(sess.armed, "a silent browser kept its lease on movement")
+
+    def test_a_failing_command_client_stops_and_locks(self):
+        sess = DriveSession(StubCommandClient(fail=True), StubEstop(), StubState())
+        sess.estop_is_live = lambda: True
+        sess.arm()
+        self.addCleanup(sess.close)
+        sess.set_keys({"w"})
+        deadline = time.monotonic() + 2.0
+        while sess.armed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(sess.armed)
+        self.assertIn("Driving stopped", sess.snapshot()["error"])
+
+    def test_closing_is_safe_twice(self):
+        sess = session()
+        sess.arm()
+        sess.close()
+        sess.close()
+        self.assertFalse(sess.armed)
+
+    def test_closing_returns_the_lease(self):
+        class Keepalive:
+            def __init__(self):
+                self.shut = False
+
+            def shutdown(self):
+                self.shut = True
+
+        keepalive = Keepalive()
+        sess = DriveSession(StubCommandClient(), StubEstop(), StubState(),
+                            lease_keepalive=keepalive)
+        sess.estop_is_live = lambda: True
+        sess.arm()
+        sess.close()
+        self.assertTrue(keepalive.shut, "the lease was not given back")
+
+    def test_keys_sent_after_closing_do_nothing(self):
+        sess = session()
+        sess.arm()
+        sess.close()
+        sess.set_keys({"w"})
+        self.assertEqual(sess.snapshot()["keys"], [])
+
+
+class SeparationTests(unittest.TestCase):
+    """The recording half must stay unable to reach this one."""
+
+    def test_nothing_in_thermal_imports_the_drive_package(self):
+        """Otherwise the read-only import test passes while the property is gone.
+
+        `tests/test_thermal_live.py` checks that `thermal/` imports no command,
+        lease or E-stop service. Importing this package would reach all three
+        at one remove, and that walk would not see it.
+        """
+        import ast
+        import pathlib
+        offenders = []
+        for path in sorted(pathlib.Path("thermal").glob("*.py")):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                for name in names:
+                    if name.split(".")[0] == "drive":
+                        offenders.append(f"{path.name}: {name}")
+        self.assertEqual(offenders, [],
+                         "a read-only module reached the driving package")
+
+    def test_this_package_does_not_claim_the_estop(self):
+        """It requires one. Claiming or releasing it is the operator's alone."""
+        import pathlib
+        source = pathlib.Path("drive/session.py").read_text()
+        for forbidden in ("EstopEndpoint", "EstopKeepAlive", "allow(", "register("):
+            self.assertNotIn(forbidden, source)
+
+
+if __name__ == "__main__":
+    unittest.main()
