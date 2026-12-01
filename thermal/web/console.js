@@ -73,7 +73,10 @@ function choosePlace(next) {
     for (const field of node.querySelectorAll('input')) field.disabled = demo;
   }
   for (const node of document.querySelectorAll('.demo-only')) node.classList.toggle('hidden', !demo);
-  $('start').textContent = demo ? 'Show me' : 'Start the run';
+  // "Start the run" reads as "start moving" next to a robot, which is why the
+  // markup says "Start recording". Setting it here used to put the old label
+  // back at runtime, so the page said one thing while the test read another.
+  $('start').textContent = demo ? 'Show me' : 'Start recording';
 }
 
 function settings() {
@@ -466,20 +469,44 @@ function drawState(state) {
   // not the default, so the two never disagree about what is happening.
   if (state.place && state.place !== place) choosePlace(state.place);
 
-  // While a run is going the form is replaced by a summary and the page goes
-  // to one column, because the cameras are what is worth the width then.
   document.body.classList.toggle('running', state.running);
-  $('setup-form').hidden = state.running;
-  $('running-summary').hidden = !state.running;
-  if (state.running) {
-    $('sum-place').textContent = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo' }[state.place] || '';
-    const parts = [`${state.wanted} captures`];
-    if (state.limits.payload) parts.push(`stops at ${state.limits.payload} C payload`);
-    $('sum-knobs').textContent = parts.join(' · ');
+
+  // A run in progress or finished is something to show, so the sheet gets out
+  // of the way; an idle page has nothing to show and offers setup instead.
+  if (state.running && !$('sheet').hidden) showSetup(false);
+  if (!state.running && !state.result && !setupDismissed && $('sheet').hidden
+      && !document.body.dataset.openedOnce) {
+    document.body.dataset.openedOnce = '1';
+    showSetup(true);
   }
 
+  const where = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo' }[state.place] || '';
+  if (state.running) {
+    $('sum-place').textContent = where;
+    const parts = [`${state.wanted} captures`];
+    if (state.limits.payload) parts.push(`stops at ${state.limits.payload} °C payload`);
+    $('sum-knobs').textContent = parts.join(' · ');
+  } else if (state.result) {
+    $('sum-place').textContent = 'Finished';
+    $('sum-knobs').textContent = where;
+  } else {
+    $('sum-place').textContent = 'Not started';
+    $('sum-knobs').textContent = where || 'setup required';
+  }
+
+  // The rail carries the two numbers worth seeing without looking down.
+  const payload = $('chip-payload'), rate = $('chip-rate');
+  payload.hidden = state.payload_c === null || state.payload_c === undefined;
+  if (!payload.hidden) $('chip-payload-v').textContent = `${state.payload_c} °C`;
+  rate.hidden = !state.cycle_s;
+  if (!rate.hidden) $('chip-rate-v').textContent = state.cycle_s;
+
+  // Hidden rather than disabled: a greyed Start beside a live End is two
+  // controls where there is one choice, and the wrong one is the bigger target.
+  $('start').hidden = state.running;
   $('start').disabled = state.running;
   $('stop').hidden = !state.running;
+  $('stop-top').hidden = true;
   for (const node of document.querySelectorAll('#setup-form input, #setup-form select, #place button')) {
     node.disabled = state.running;
   }
@@ -554,6 +581,25 @@ $('stop').addEventListener('click', async () => {
   }
 });
 
+/* ---------- the setup sheet ----------
+ *
+ * It opens itself when the page has nothing to show and the operator has not
+ * dismissed it, closes when a run starts, and comes back from the gear in the
+ * rail. Dismissal is remembered for the life of the page only: reloading while
+ * idle should offer setup again, because that is the state it is for.
+ */
+let setupDismissed = false;
+
+function showSetup(open) {
+  $('sheet').hidden = !open;
+  $('sheet-backdrop').hidden = !open;
+  if (open) {
+    setupDismissed = false;
+    const first = $('sheet').querySelector('#place button.on');
+    if (first) first.focus();
+  }
+}
+
 function showTab(name) {
   for (const tab of document.querySelectorAll('.tab')) {
     tab.classList.toggle('on', tab.dataset.tab === name);
@@ -563,9 +609,23 @@ function showTab(name) {
   }
 }
 
-for (const tab of document.querySelectorAll('.tab')) {
+for (const tab of document.querySelectorAll('.tab[data-tab]')) {
   tab.addEventListener('click', () => showTab(tab.dataset.tab));
 }
+
+for (const opener of ['open-setup', 'open-setup-2']) {
+  const node = $(opener);
+  if (node) node.addEventListener('click', () => showSetup(true));
+}
+$('sheet-later').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
+$('sheet-done').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
+$('sheet-backdrop').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('sheet').hidden) {
+    setupDismissed = true;
+    showSetup(false);
+  }
+});
 
 $('stop-top').addEventListener('click', () => $('stop').click());
 

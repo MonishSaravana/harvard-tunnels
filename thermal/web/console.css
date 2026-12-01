@@ -1,236 +1,221 @@
-/* The thermal console. Same graphite neutrals as SCOPE, one action accent.
-   Red is reserved for ending a run and never used for decoration, because the
-   one red control on this page is the one that changes what the robot's
-   operator is relying on. */
+/* The thermal operator console.
+ *
+ * The look is ported from a redesign built in a separate session: panel cards
+ * with their own header, a status rail, terse uppercase labels. The structure
+ * is this console's: a fixed two-column grid that fills the viewport once, with
+ * the camera area weighted towards the overlay. Those two decisions came from
+ * different places and both were measured — the redesign's own board scrolled
+ * 693px past one screen, and one screen is a requirement, so the styling moved
+ * onto this structure rather than the other way round.
+ *
+ * Classes that look decorative and are not: `.shot.filled .empty` hides the
+ * "no frame" placeholder once a frame arrives, `.fname`/`.fwhat` keep filenames
+ * off their notes, `.stage-name`/`.stage-detail`/`.stage-consequence` lay out
+ * the checklist, and `.dimmed`/`.unavailable`/`.hidden` are set by the script.
+ * Restyling without them leaves a page that passes every test and is wrong.
+ */
 :root {
   color-scheme: dark;
-  --bg: #0b0c0d;
-  --panel: #111314;
-  --raised: #181b1d;
-  --hover: #202427;
-  --canvas: #070808;
-  --line: #23272a;
-  --line-strong: #343a3e;
-  --text: #e6e8e9;
-  --muted: #9ba3a8;
-  --subtle: #848d92;
-  --accent: #3ecf9b;
-  --accent-hover: #62dcb0;
+  --bg: #07080a;
+  --panel: #111419;
+  --panel-2: #171b22;
+  --raise: #1d222b;
+  --line: #242a34;
+  --line-2: #2f3744;
+  --text: #e7eaf0;
+  --muted: #8a92a1;
+  --subtle: #5d6575;
+  --accent: #35d07f;
+  --accent-hover: #5cdb99;
   --accent-ink: #04140e;
-  --accent-dim: #3ecf9b1f;
-  --target: #f0b44c;
-  --stop: #c42f39;
-  --stop-hover: #d83a45;
+  --accent-dim: rgba(53, 208, 127, 0.14);
+  --target: #f0a93b;
+  --stop: #e5484d;
+  --stop-hover: #ef5f63;
   --error: #ff8f98;
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --radius: 5px;
+  --canvas: #0a0c10;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius: 9px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.5 var(--font);
+  font: 13px/1.45 var(--font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  /* The page is meant to be looked up at from beside a robot, so it fills the
-     screen once and does not scroll. Regions that can outgrow their box scroll
-     inside themselves instead. Small windows fall back to scrolling, below. */
+  /* One screen. Regions that can outgrow their box scroll inside themselves;
+     small windows fall back to page scrolling, at the bottom of this file. */
   height: 100vh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- top bar ---------- */
-.bar {
+/* ---------- top rail ---------- */
+.rail {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 11px 20px;
+  gap: 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  padding: 9px 16px;
+  flex: none;
   flex-wrap: wrap;
 }
-.bar-name { font-weight: 600; letter-spacing: 0.01em; }
-.bar-note { color: var(--subtle); font-size: 12px; flex: 1; min-width: 220px; }
-.bar-state { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
-.dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: var(--line-strong);
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 12px;
+  text-transform: uppercase;
 }
-.dot.live { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.brand .glyph {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: linear-gradient(145deg, #7b4bd8, #f5b73d);
+  display: grid; place-items: center; flex: none;
+}
+.brand .glyph::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #0b0d11; }
+.rail .sep { width: 1px; height: 18px; background: var(--line-2); }
+.rail .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.railnote { color: var(--subtle); font-size: 11.5px; max-width: 52ch; }
+.iconbtn {
+  background: var(--raise); border: 1px solid var(--line-2); color: var(--muted);
+  border-radius: 6px; width: 26px; height: 26px; line-height: 1; font-size: 14px;
+}
+.iconbtn:hover { color: var(--text); border-color: var(--accent); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 22px; padding: 0 9px; border-radius: 5px;
+  background: var(--raise); border: 1px solid var(--line-2);
+  font-family: var(--mono); font-size: 11px;
+}
+.chip b { font-weight: 600; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); flex: none; }
+.dot.live { background: var(--accent); box-shadow: 0 0 0 3px rgba(53,208,127,.16); }
 .dot.done { background: var(--target); }
 .dot.bad { background: var(--stop); }
 
 /* ---------- layout ---------- */
 main {
   display: grid;
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px 14px;
+  grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
   flex: 1;
-  min-height: 0;          /* lets the children own the height, not the content */
+  min-height: 0;
 }
+.col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.col.side { overflow-y: auto; overflow-x: hidden; }
+.col.main { overflow: hidden; }
+
+/* ---------- panel cards ---------- */
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 13px 14px 14px;
-  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
-/* The settings column scrolls on its own if the knobs are open; the camera
-   column never does. */
-.panel.side { overflow-y: auto; overflow-x: hidden; }
-.panel.main { overflow: hidden; gap: 10px; }
-.panel h2 {
-  margin: 0 0 14px;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--subtle);
-  font-weight: 600;
+.phead {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; flex: none; flex-wrap: wrap;
 }
-.field { margin-bottom: 15px; }
-.label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--subtle);
-  margin-bottom: 7px;
-  font-weight: 600;
+.phead .muted { color: var(--subtle); font-size: 11.5px; }
+.pbody { padding: 2px 12px 12px; min-height: 0; }
+.tab {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  border-radius: 6px; background: var(--raise); border: 1px solid var(--line-2);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
+  text-transform: uppercase; white-space: nowrap; color: var(--text);
 }
-.explain { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
-.tip { margin: 6px 0 0; color: var(--subtle); font-size: 11.5px; line-height: 1.5; }
-.tip b, .explain b { color: var(--text); font-weight: 600; }
-.muted { color: var(--subtle); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.tab.ghost { background: transparent; border-color: transparent; color: var(--subtle); }
+.tab.ghost:hover { background: var(--raise); border-color: var(--line-2); color: var(--text); }
+.tab.ghost.on { background: var(--accent-dim); border-color: rgba(53,208,127,.4); color: var(--accent); }
+.tab[hidden] { display: none; }
+.tab .count { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.pmenu { margin-left: auto; color: var(--subtle); background: none; border: 0; padding: 2px 5px; border-radius: 4px; }
+.pmenu:hover { color: var(--text); background: var(--raise); }
 
-/* ---------- controls ---------- */
-.toggle { display: flex; gap: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-.toggle button {
-  flex: 1;
-  background: var(--raised);
-  border: 0;
-  border-right: 1px solid var(--line-strong);
-  padding: 8px 10px;
-  cursor: pointer;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.toggle button:last-child { border-right: 0; }
-.toggle button:hover { background: var(--hover); color: var(--text); }
-.toggle button.on { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
-
-input, select {
-  background: var(--canvas);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 7px 9px;
-  width: 100%;
-  min-width: 0;
-}
-input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.row { display: flex; align-items: center; gap: 8px; }
-.row input { width: 94px; flex: none; }
-.row label { color: var(--muted); width: 58px; flex: none; }
-.unit { color: var(--subtle); font-size: 12px; }
-.check { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
-.check input { width: auto; }
-
-.knobs { margin: 16px 0 4px; border-top: 1px solid var(--line); padding-top: 12px; }
-.knobs > summary {
-  cursor: pointer;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--subtle);
-  font-weight: 600;
-  list-style: none;
-}
-.knobs > summary::-webkit-details-marker { display: none; }
-.knobs > summary::before { content: "▸ "; }
-.knobs[open] > summary::before { content: "▾ "; }
-.knob { margin-top: 15px; }
-.knob > label, .knob .label { display: block; color: var(--muted); margin-bottom: 6px; font-size: 12px; }
-.knob > label { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.heats { display: flex; flex-direction: column; gap: 7px; }
-
-/* ---------- actions ---------- */
-.go { display: flex; gap: 9px; margin-top: 18px; }
-button.primary, button.danger {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 10px 18px;
-  cursor: pointer;
-  font-weight: 600;
-  background: var(--raised);
+/* ---------- the run panel ---------- */
+.sumline { display: flex; flex-direction: column; gap: 2px; margin-bottom: 9px; }
+.sumline span:first-child { font-weight: 600; }
+.sumline .muted { color: var(--subtle); font-size: 12px; }
+.go { display: flex; gap: 8px; }
+button.primary, button.danger, button.ghostbtn {
+  border: 1px solid var(--line-2); border-radius: 6px; padding: 9px 16px;
+  font-weight: 600; background: var(--raise);
 }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 button.danger { background: var(--stop); border-color: var(--stop); color: #fff; }
 button.danger:hover:not(:disabled) { background: var(--stop-hover); }
+button.ghostbtn:hover { background: var(--panel-2); color: var(--text); }
+button.small { padding: 6px 12px; font-size: 12px; }
 button:disabled { opacity: 0.45; cursor: default; }
+#start, #stop, #stop-top { flex: 1; }
 .estop {
-  margin: 13px 0 0;
-  padding: 9px 11px;
-  border: 1px solid var(--line-strong);
-  border-left: 3px solid var(--target);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 11.5px;
+  margin: 11px 0 0; padding: 9px 11px;
+  border: 1px solid var(--line-2); border-left: 3px solid var(--target);
+  border-radius: 6px; background: var(--panel-2);
+  color: var(--muted); font-size: 11.5px;
 }
 .estop b { color: var(--text); }
 
-/* ---------- numbers ---------- */
-.numbers {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 9px;
+/* ---------- driving ---------- */
+.keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+/* The key lights while it is held, so what the robot has been told is visible
+   without looking away from it. */
+.key {
+  display: flex; align-items: center; justify-content: center; padding: 7px 0;
+  border: 1px solid var(--line-2); border-radius: 6px; background: var(--raise);
+  color: var(--subtle); font: 600 12px/1 var(--mono);
 }
-.num {
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 11px 12px;
-}
-.num .n { font: 600 21px/1.15 var(--mono); }
-.num .k { color: var(--subtle); font-size: 11px; margin-top: 3px; }
+.key.held { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.speedrow { margin-top: 8px; }
+.speedrow label { width: auto; flex: none; color: var(--muted); }
+.speedrow input[type="range"] { flex: 1; width: auto; padding: 0; }
+#drive-state.ready { color: var(--accent); }
+#drive-state.locked { color: var(--error); }
+
+/* ---------- telemetry ---------- */
+.numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.num { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; }
+.num .n { font: 600 18px/1.15 var(--mono); }
+.num .k { color: var(--subtle); font-size: 10.5px; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.04em; }
 .num.warn { border-color: var(--stop); }
 .num.warn .n { color: var(--error); }
-
-.progress { height: 3px; background: var(--line); border-radius: 2px; margin: 14px 0 4px; overflow: hidden; }
+/* A tile no robot is present to fill reads as broken unless it says so. */
+.num.unavailable { opacity: 0.5; }
+.num.unavailable .n { color: var(--subtle); }
+.progress { height: 3px; background: var(--line); border-radius: 2px; margin-top: 10px; overflow: hidden; }
 .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease; }
 
 /* ---------- the camera dock ---------- */
-.dock { margin-top: 15px; }
-.dockbar { display: flex; align-items: center; gap: 12px; margin-bottom: 9px; flex-wrap: wrap; }
-.dockbar .label { margin: 0; }
+.dock { flex: 1 1 62%; min-height: 0; }
 .dockopts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.chip {
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 4px 10px;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
+.chip-btn {
+  background: var(--raise); border: 1px solid var(--line-2); border-radius: 6px;
+  padding: 4px 10px; color: var(--muted); font-size: 11px;
 }
-.chip:hover { background: var(--hover); color: var(--text); }
-.chip.on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); font-weight: 600; }
-#single-pick { width: auto; padding: 4px 8px; font-size: 12px; }
+.chip-btn:hover { background: var(--panel-2); color: var(--text); }
+.chip-btn.on { background: var(--accent-dim); color: var(--accent); border-color: rgba(53,208,127,.4); font-weight: 600; }
+#single-pick { width: auto; padding: 4px 8px; font-size: 11px; }
 
-.dock { display: flex; flex-direction: column; min-height: 0; flex: 1 1 62%; margin-top: 0; }
-/* Two thirds to the overlay, the rest stacked beside it. The overlay is the
-   one that gets looked at; depth and visual are glanced at. */
+/* Two thirds to the overlay. It is the view that gets read, and since the
+   field of view was corrected it carries nearly the whole scene rather than a
+   centre crop — which is a better argument for the weighting than the one
+   originally made for it. */
 .grid {
   display: grid;
   grid-template-columns: 2fr 1fr;
@@ -238,6 +223,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   gap: 8px;
   flex: 1;
   min-height: 0;
+  padding-bottom: 12px;
 }
 .cell.lead { grid-row: 1 / 4; }
 .grid.one { grid-template-columns: 1fr; grid-template-rows: 1fr; }
@@ -245,61 +231,34 @@ button:disabled { opacity: 0.45; cursor: default; }
 .cell { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cell[hidden] { display: none; }
 .shot {
-  position: relative;
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  position: relative; width: 100%; flex: 1; min-height: 0;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 6px;
   overflow: hidden;
 }
 .shot img, .shot canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; display: block;
 }
 .shot img[hidden] { display: none; }
 .shot .empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--subtle);
-  font-size: 12px;
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; color: var(--subtle); font-size: 11.5px;
   pointer-events: none;
 }
+/* Load-bearing: without it the placeholder paints over every live frame. */
 .shot.filled .empty { display: none; }
-.cell figcaption { color: var(--text); font-size: 11.5px; margin-top: 6px; }
-.cell figcaption .muted { font-size: 11px; }
+.cell figcaption { font-size: 11px; margin-top: 5px; color: var(--muted); }
+.cell figcaption b { color: var(--text); font-weight: 600; letter-spacing: 0.08em; }
 
-/* ---------- map ---------- */
-.mapwrap { margin-top: 18px; }
-#map {
-  width: 100%;
-  height: auto;
-  max-height: 22vh;
-  object-fit: contain;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  display: block;
-}
+/* ---------- the record ---------- */
+.record { flex: 1 1 38%; min-height: 0; }
+.tabnote { margin-left: auto; color: var(--subtle); font-size: 11px; max-width: 48ch; line-height: 1.4; }
+.tabbody { flex: 1; min-height: 0; position: relative; padding-top: 0; }
+.pane { position: absolute; inset: 0; overflow-y: auto; padding: 4px 12px 12px; display: none; }
+.pane.on { display: block; }
 
-/* ---------- checklist ---------- */
-.checklist { margin-top: 18px; }
 #stages { list-style: none; margin: 0; padding: 0; }
-#stages li {
-  display: flex;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
-  align-items: baseline;
-}
+#stages li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
 #stages li:last-child { border-bottom: 0; }
 #stages li.none { color: var(--subtle); border: 0; }
 .mark { font: 600 11px/1 var(--mono); width: 34px; flex: none; padding-top: 2px; }
@@ -310,170 +269,129 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stage-detail { color: var(--subtle); font-size: 12px; }
 .stage-consequence { color: var(--error); font-size: 11.5px; display: block; }
 
-/* ---------- the record: one region, three things ---------- */
-.record { display: flex; flex-direction: column; min-height: 0; flex: 1 1 38%; }
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 7px;
-  flex-wrap: wrap;
-}
-.tab {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  padding: 4px 9px;
-  cursor: pointer;
-  color: var(--subtle);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 600;
-}
-.tab:hover { color: var(--text); background: var(--hover); }
-.tab.on { color: var(--accent); background: var(--accent-dim); border-color: var(--accent); }
-.tab[hidden] { display: none; }
-.tab .count { color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
-.tabnote {
-  margin-left: auto;
-  color: var(--subtle);
-  font-size: 11px;
-  max-width: 52ch;
-  line-height: 1.45;
-}
-.tabbody { flex: 1; min-height: 0; position: relative; }
-.pane {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  padding-top: 9px;
-  display: none;
-}
-.pane.on { display: block; }
-
-/* ---------- the compact bar shown while a run is going ---------- */
-#running-summary .sumline { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; }
-#running-summary .sumline span:first-child { font-weight: 600; }
-#running-summary .muted { font-size: 12px; }
-#stop-top { width: 100%; }
-/* The side column keeps the numbers and the plan view while a run is going,
-   so it stays. Only the form inside it is replaced by the summary. */
-body.running #setup { padding: 13px 14px 14px; }
-body.running #setup h2 { margin-bottom: 11px; }
-
 #transcript {
   margin: 0;
-  overflow: visible;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 11px 12px;
-  font: 11.5px/1.55 var(--mono);
+  font: 11.5px/1.5 var(--mono);
   color: var(--muted);
-  /* Not pre-wrap: the transcript's findings table is column-aligned and its
-     rules are a run of dashes, both of which wrapping destroys. Long lines
-     scroll sideways instead, which is what a transcript wants. */
+  /* Not pre-wrap: the findings table is column-aligned and its rules are a run
+     of dashes, both of which wrapping destroys. Long lines scroll sideways. */
   white-space: pre;
-  overflow-x: auto;
+  overflow: visible;
 }
 
-/* ---------- result ---------- */
-#result { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 13px; }
 #files { list-style: none; margin: 0; padding: 0; }
 #files li { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
 #files li:last-child { border-bottom: 0; }
-#files .fname { font: 11.5px/1.5 var(--mono); color: var(--text); flex: none; width: 160px; }
+/* Load-bearing: without these the filename runs into its note. */
+#files .fname { font: 11.5px/1.5 var(--mono); color: var(--text); flex: none; width: 150px; }
 #files .fwhat { color: var(--subtle); font-size: 12px; }
 
-.hidden { display: none !important; }
-
-@media (max-width: 1000px) {
-  main { grid-template-columns: minmax(0, 1fr); }
+/* ---------- the map ---------- */
+#map {
+  width: 100%; height: auto; max-height: 22vh;
+  background: var(--canvas); border: 1px solid var(--line);
+  border-radius: 6px; display: block;
 }
 
-/* ---------- controls that do not move ---------- */
-/* Every variant of a line of explanation is rendered into the same grid cell,
-   so the block is always as tall as the longest one and nothing below it
-   shifts when the mode changes. A start button that moves between the glance
-   and the click is a missed click, and the moment it is missed is the moment
-   someone is standing next to a robot. */
+/* ---------- the setup sheet ---------- */
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(4, 6, 9, 0.72); z-index: 30; }
+.sheet {
+  position: fixed; z-index: 31;
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line-2);
+  border-radius: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+.sheet[hidden], .sheet-backdrop[hidden] { display: none; }
+.sheet-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; border-bottom: 1px solid var(--line);
+}
+.sheet-head h2 {
+  margin: 0; font-size: 12px; text-transform: uppercase;
+  letter-spacing: 0.1em; font-weight: 700;
+}
+.sheet-head .chip { margin-left: auto; }
+.sheet-body { padding: 14px 16px; overflow-y: auto; }
+.sheet-foot {
+  display: flex; gap: 9px; justify-content: flex-end;
+  padding: 12px 16px; border-top: 1px solid var(--line);
+}
+.sheet-foot button { min-width: 120px; }
+
+/* ---------- form controls ---------- */
+.field { margin-bottom: 15px; }
+.label {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--subtle); margin-bottom: 7px; font-weight: 600;
+}
+.explain { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+.tip { margin: 5px 0 0; color: var(--subtle); font-size: 11px; line-height: 1.45; }
+.tip b, .explain b { color: var(--text); font-weight: 600; }
+.muted { color: var(--subtle); }
+
+/* Every variant of a line renders into the same grid cell, so the block keeps
+   the height of its longest and nothing below it moves when the mode changes.
+   A control that moves between the glance and the click is a missed click. */
 .stack { display: grid; }
 .stack > p { grid-area: 1 / 1; margin: 7px 0 0; }
 .stack > p:not(.on) { visibility: hidden; }
 
-/* The robot field stays in place for the offline demo rather than vanishing,
-   for the same reason. */
+.toggle { display: flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.toggle button {
+  flex: 1; background: var(--raise); border: 0; border-right: 1px solid var(--line-2);
+  padding: 8px 10px; color: var(--muted); white-space: nowrap;
+}
+.toggle button:last-child { border-right: 0; }
+.toggle button:hover { background: var(--panel-2); color: var(--text); }
+.toggle button.on { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+
+input, select {
+  background: var(--canvas); border: 1px solid var(--line-2);
+  border-radius: 6px; padding: 7px 9px; width: 100%; min-width: 0;
+}
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row input { width: 90px; flex: none; }
+.row label { color: var(--muted); width: 58px; flex: none; }
+.unit { color: var(--subtle); font-size: 11.5px; }
+.check { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
+.check input { width: auto; }
+.knobgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.knob > label { display: block; color: var(--muted); margin-bottom: 5px; font-size: 12px; }
+.heats { display: flex; flex-direction: column; gap: 7px; }
+
+/* The robot fields stay in place for the demo rather than vanishing, so the
+   controls below them do not move. */
 .robot-only.dimmed { opacity: 0.45; }
 .robot-only.dimmed input { pointer-events: none; }
+.hidden { display: none !important; }
 
-/* A tile no robot is present to fill reads as broken unless it says so. */
-.num.unavailable { opacity: 0.5; }
-.num.unavailable .n { color: var(--subtle); }
+/* ---------- while a run is going ---------- */
+/* The prose that has already been read gives its space back. Nothing that says
+   what a control does is removed. */
+body.running #drive-note,
+body.running .mapwrap .tip { display: none; }
 
+/* ---------- small windows ---------- */
 /* Below this, one screen stops being possible and scrolling is the honest
    answer. The laptop case above is the one that matters in the room. */
 @media (max-width: 1000px), (max-height: 620px) {
   body { height: auto; overflow: auto; }
   main { grid-template-columns: minmax(0, 1fr); }
-  .panel.side, .panel.main { overflow: visible; }
+  .col.side, .col.main { overflow: visible; }
   .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
   .cell.lead { grid-row: auto; grid-column: 1 / 3; }
   .shot { aspect-ratio: 4 / 3; flex: none; }
   .tabbody { position: static; min-height: 240px; }
   .pane { position: static; max-height: 320px; }
   .tabnote { max-width: none; margin-left: 0; width: 100%; }
+  .knobgrid { grid-template-columns: 1fr; }
+  .numbers { grid-template-columns: repeat(2, 1fr); }
 }
-
-/* ---------- driving ---------- */
-.drive { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.keypad {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
-  margin-bottom: 8px;
-}
-/* A control readout: the key lights while it is held, so what the robot has
-   been told is visible without looking away from it. */
-.key {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--subtle);
-  font: 600 12px/1 var(--mono);
-}
-.key.held {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-button.small { padding: 6px 12px; font-size: 12px; }
-.speedrow { margin-top: 8px; }
-.speedrow label { width: auto; flex: none; }
-.speedrow input[type="range"] { flex: 1; width: auto; padding: 0; }
-#drive-state.ready { color: var(--accent); }
-#drive-state.locked { color: var(--error); }
-
-/* While a run is going the side column is carrying the drive readout as well
-   as the numbers and the plan view, so the explanatory lines that were worth
-   reading before it started give their space back. Nothing is removed that
-   says what a control does; only the prose that has already been read. */
-body.running .drive { margin-bottom: 9px; padding-bottom: 9px; }
-body.running #drive-note { display: none; }
-body.running .mapwrap .tip { display: none; }
-body.running .numbers { gap: 7px; }
-body.running .num { padding: 8px 10px; }
-
-/* A shorter laptop gives the plan view less room rather than pushing the
-   numbers off the bottom. The walk stays legible small; a number that has
-   scrolled away is simply gone. */
 @media (max-height: 860px) {
   #map { max-height: 15vh; }
-  body.running .drive { margin-bottom: 7px; padding-bottom: 7px; }
-  body.running .mapwrap .label { margin-bottom: 4px; }
 }
