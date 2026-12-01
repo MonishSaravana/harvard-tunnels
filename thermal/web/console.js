@@ -322,13 +322,33 @@ function shownViews() {
   return ['visual', 'thermal', 'overlay', 'depth'];
 }
 
+/* The point cloud used to be a fifth camera stream, reachable only by choosing
+ * "One large" and then finding it in a dropdown. It is a map, so it lives in
+ * the map panel behind a plan/3D toggle, where someone looking for a map
+ * looks. */
+let mapMode = 'plan';
+
+function applyMapMode() {
+  for (const button of document.querySelectorAll('[data-mapmode]')) {
+    button.classList.toggle('on', button.dataset.mapmode === mapMode);
+  }
+  const cloud = mapMode === 'cloud';
+  $('map').hidden = cloud;
+  $('cloud').hidden = !cloud;
+  $('cloud-count').hidden = !cloud;
+  $('map-note').hidden = cloud;
+  if (cloud) drawCloud();
+}
+
 function applyLayout() {
   $('grid').classList.toggle('one', layout === 'one');
   const shown = shownViews();
   for (const cell of document.querySelectorAll('.cell')) {
     cell.hidden = !shown.includes(cell.dataset.view);
   }
-  for (const button of document.querySelectorAll('.chip-btn')) {
+  // Scoped to the dock's own chips: the map panel's plan/3D pair share the
+  // class, and an unscoped query here switched them off.
+  for (const button of document.querySelectorAll('[data-layout]')) {
     button.classList.toggle('on', button.dataset.layout === layout);
   }
   $('single-pick').hidden = layout !== 'one';
@@ -339,7 +359,6 @@ function applyLayout() {
 function drawViews(state) {
   if (!state.has_frame) return;
   const shown = shownViews();
-  if (shown.includes('cloud')) drawCloud();
   if (state.frame_id === lastFrame) return;
   lastFrame = state.frame_id;
   if (shown.includes('thermal')) loadView('thermal', $('img-thermal'));
@@ -372,7 +391,7 @@ function paintCloud(points, route) {
   const canvas = $('cloud');
   const context = canvas.getContext('2d');
   const { width, height } = canvas;
-  context.fillStyle = '#070808';
+  context.fillStyle = '#0a0714';
   context.fillRect(0, 0, width, height);
   // What the caption says is the map's own account of itself: how much it has,
   // and whether it is behind. A room drawn from a backlog is a room that
@@ -558,7 +577,7 @@ function drawState(state) {
 
   drawNumbers(state);
   drawStages(state);
-  drawMap(state);
+  if (mapMode === 'cloud') drawCloud(); else drawMap(state);
   drawViews(state);
   drawResult(state);
 
@@ -589,6 +608,13 @@ function startPolling() {
 }
 
 /* ---------- wiring ---------- */
+
+for (const button of document.querySelectorAll('[data-mapmode]')) {
+  button.addEventListener('click', () => {
+    mapMode = button.dataset.mapmode;
+    applyMapMode();
+  });
+}
 
 for (const button of document.querySelectorAll('#place button')) {
   button.addEventListener('click', () => {

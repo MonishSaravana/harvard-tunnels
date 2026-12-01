@@ -16,24 +16,28 @@
  */
 :root {
   color-scheme: dark;
-  --bg: #07080a;
-  --panel: #111419;
-  --panel-2: #171b22;
-  --raise: #1d222b;
-  --line: #242a34;
-  --line-2: #2f3744;
-  --text: #e7eaf0;
-  --muted: #8a92a1;
-  --subtle: #5d6575;
-  --accent: #35d07f;
-  --accent-hover: #5cdb99;
-  --accent-ink: #04140e;
-  --accent-dim: rgba(53, 208, 127, 0.14);
-  --target: #f0a93b;
+  /* The ground is the cold end of the inferno ramp the thermal images use, so
+     the chrome belongs to the same world as the data instead of sitting in
+     neutral grey beside it. Deep indigo reads as dark without reading as
+     unfinished, and it is what makes the amber of a finding carry. */
+  --bg: #08060f;
+  --panel: #130f1e;
+  --panel-2: #191327;
+  --raise: #221a33;
+  --line: #2c2242;
+  --line-2: #3d3059;
+  --text: #ece7f6;
+  --muted: #9a90b2;
+  --subtle: #6c6286;
+  --accent: #2ecb86;
+  --accent-hover: #55daa0;
+  --accent-ink: #04170f;
+  --accent-dim: rgba(46, 203, 134, 0.16);
+  --target: #f5a524;
   --stop: #e5484d;
   --stop-hover: #ef5f63;
   --error: #ff8f98;
-  --canvas: #0a0c10;
+  --canvas: #0a0714;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 2px;
@@ -305,11 +309,15 @@ button:disabled { opacity: 0.45; cursor: default; }
 #files .fwhat { color: var(--subtle); font-size: 12px; }
 
 /* ---------- the map ---------- */
-#map {
+#map, #cloud {
   width: 100%; height: auto; max-height: 22vh;
   background: var(--canvas); border: 1px solid var(--line);
   border-radius: 2px; display: block;
 }
+/* Both set display by id, which beats the user agent's [hidden] rule exactly
+   as .panel did. The guard added for that walks classes, so an element styled
+   by its id slips past it: the plan canvas kept rendering under the 3D view. */
+#map[hidden], #cloud[hidden] { display: none; }
 
 /* ---------- the setup sheet ---------- */
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(4, 6, 9, 0.72); z-index: 30; }
