@@ -206,6 +206,58 @@ class UnsupportedFieldTests(unittest.TestCase):
         self.assertNotIn('id="previous"', page)
 
 
+class HiddenStaysHiddenTests(unittest.TestCase):
+    """An element the page marks `hidden` must not be rendered by the CSS.
+
+    `display` on a class beats the user agent's `[hidden] { display: none }`.
+    The driving panel was rendering on the read-only console for exactly that
+    reason: `.panel { display: flex }` with no `[hidden]` override, so a green
+    "Arm driving" button sat under a card promising the page never moves the
+    robot. The markup was correct and the attribute was set, so nothing that
+    reads the markup could see it.
+    """
+
+    def setUp(self):
+        self.page = Path("thermal/web/index.html").read_text()
+        self.css = Path("thermal/web/console.css").read_text()
+
+    def hidden_classes(self):
+        """Classes on elements the markup ships with `hidden`."""
+        import re
+        found = set()
+        # `(?<!-)hidden`: aria-hidden is not the hidden attribute, and matching
+        # it put the keypad on this list as a false positive.
+        for tag in re.findall(r"<[a-z]+[^>]*(?<![-\w])hidden(?![-\w=])[^>]*>", self.page):
+            match = re.search(r'class="([^"]+)"', tag)
+            if match:
+                found.update(match.group(1).split())
+        return found
+
+    def test_every_hidden_class_survives_its_own_display_rule(self):
+        import re
+        offenders = []
+        for name in sorted(self.hidden_classes()):
+            # Does any rule give this class a display at all?
+            gives_display = re.search(
+                r"\.%s\b[^{}]*\{[^{}]*display\s*:" % re.escape(name), self.css)
+            if not gives_display:
+                continue
+            # Then it needs an override for the hidden case.
+            override = re.search(
+                r"\.%s\[hidden\][^{}]*\{[^{}]*display\s*:\s*none" % re.escape(name),
+                self.css)
+            if not override:
+                offenders.append(name)
+        self.assertEqual(
+            offenders, [],
+            "a class sets display and would render while the element is hidden")
+
+    def test_the_driving_panel_is_one_of_those_classes(self):
+        """Named, so the specific regression cannot come back unnoticed."""
+        self.assertIn("panel", self.hidden_classes())
+        self.assertIn(".panel[hidden]", self.css)
+
+
 class ScriptSelectorTests(unittest.TestCase):
     """Every selector the script binds must match something in the page.
 

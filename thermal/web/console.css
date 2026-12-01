@@ -92,6 +92,11 @@ button { cursor: pointer; }
 }
 .iconbtn:hover { color: var(--text); border-color: var(--accent); }
 
+/* The rail's status pills are hidden until there is a reading. Same trap as
+   `.panel`: without this they render showing an em-dash, which is how they
+   were shipping — and how I twice read `element.hidden === true` and called it
+   fine without checking whether it rendered. */
+.chip[hidden] { display: none; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   height: 22px; padding: 0 9px; border-radius: 2px;
@@ -118,6 +123,12 @@ main {
 .col.main { overflow: hidden; }
 
 /* ---------- panel cards ---------- */
+/* Before the background: a panel the script hid must stay hidden. `display`
+   on a class beats the user agent's `[hidden] { display: none }`, so every
+   class here that sets display needs this alongside it. The driving panel was
+   rendering on the read-only console because this rule was missing — under a
+   card promising the page never moves the robot. */
+.panel[hidden] { display: none; }
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -125,8 +136,15 @@ main {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  /* Deliberately not `overflow: hidden`. It was, for the rounded corners, and
+     it silently clipped the last line of every panel in the side column — at
+     1280x900 that cut "The E-stop is on the tablet" off the Run card by 27px.
+     One screen is a goal; truncating that sentence to reach it is not a trade
+     worth making, so the column scrolls instead when it has to. The two panels
+     that actually need clipping, for images and canvases, ask for it below. */
 }
+/* These hold media that must not escape the rounded corner. */
+.dock, .record { overflow: hidden; }
 .phead {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 10px; flex: none; flex-wrap: wrap;
