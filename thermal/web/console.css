@@ -370,10 +370,19 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* ---------- the map ---------- */
 #map, #cloud {
-  width: 100%; height: auto; max-height: 32vh;
+  width: 100%;
   background: var(--canvas); border: 1px solid var(--line);
   border-radius: 2px; display: block;
 }
+/* The plan keeps its aspect: nothing resizes its backing store. */
+#map { height: auto; max-height: 32vh; }
+/* The 3D view must not. It sizes its backing store from its own displayed
+   height, and with `height: auto` that height came back from the attribute
+   ratio it had just written — a loop that shrank the canvas a little more on
+   every redraw until it was a 72px strip. An explicit height breaks it. */
+#cloud { height: 248px; }
+body.free .mapwrap .pbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+body.free #cloud { height: auto; flex: 1 1 auto; min-height: 140px; }
 /* Both set display by id, which beats the user agent's [hidden] rule exactly
    as .panel did. The guard added for that walks classes, so an element styled
    by its id slips past it: the plan canvas kept rendering under the 3D view. */
@@ -481,7 +490,8 @@ body.running .mapwrap .tip { display: none; }
   .numbers { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-height: 860px) {
-  #map, #cloud { max-height: 24vh; }
+  #map { max-height: 24vh; }
+  #cloud { height: 196px; }
 }
 
 /* ---------- the board ---------- */
