@@ -336,6 +336,21 @@ class WordingTests(unittest.TestCase):
                     ("tablet", "launcher", "no lease", "not this page")),
                 f"a mention of the E-stop that does not say where it is: {sentence!r}")
 
+    def test_the_script_never_puts_the_old_label_back(self):
+        """The markup is not the page. The script can overwrite a label.
+
+        It did: the markup said "Start recording" and `choosePlace` set
+        "Start the run" at runtime, so this file's other test passed while the
+        live button said the thing the rename existed to remove. Anything that
+        assigns to a button's text is checked here too.
+        """
+        import re
+        script = Path("thermal/web/console.js").read_text()
+        for assigned in re.findall(r"textContent\s*=\s*([^;]+);", script):
+            for banned in ("Start the run", "End the run"):
+                self.assertNotIn(banned, assigned,
+                                 f"the script restores a retired label: {assigned.strip()!r}")
+
     def test_the_buttons_say_recording_rather_than_running(self):
         """"Start the run" can be read as "start moving", next to a robot.
 
