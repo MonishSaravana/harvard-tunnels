@@ -1,9 +1,19 @@
 # Bring-up crib sheet
 
-One page for the first session with the robot. Choices 1 to 5 command nothing:
-you drive with the tablet, and the tablet keeps the E-stop. Choice 6 drives
-from the laptop and is a different procedure, at the bottom of this page. For a
-first session, use the tablet.
+> **This page used to promise that nothing in it could move the robot. That is
+> no longer true.** A sixth choice drives Spot from the laptop, and it changes
+> where the E-stop lives. If you have read this page before, read the table
+> again rather than from memory.
+
+One page for the first session with the robot.
+
+- **Choices 1 to 5 command nothing.** You drive with the tablet, the tablet
+  keeps the E-stop, and none of the windows those choices open is one.
+- **Choice 6 drives from the laptop.** It takes a lease, commands motion, and
+  its terminal window *is* the class E-stop. Separate procedure, at the bottom
+  of this page.
+
+For a first session with the robot, use the tablet.
 
 ## Before you leave
 
