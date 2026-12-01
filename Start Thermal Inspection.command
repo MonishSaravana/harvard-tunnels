@@ -4,9 +4,15 @@
 # Which of these two paragraphs applies depends on the choice made below, and
 # getting that wrong at the robot is the mistake this file exists to prevent.
 #
-# CHOICES 1 TO 5 READ ONLY. They take no lease, own no E-stop and never send the
-# robot anywhere. You drive with the tablet, the tablet keeps the E-stop, and
-# THIS WINDOW IS NOT AN E-STOP: closing it stops the recording and nothing else.
+# CHOICES 1 TO 5 NEVER MOVE THE ROBOT. They take no lease and never send the
+# robot anywhere. You drive with the tablet. They own no E-stop either, until
+# you ask the page for one, and then:
+#   not holding an E-stop  closing this window stops the recording, nothing else.
+#   holding an E-stop      closing this window stops the robot a few seconds
+#                          later, because the endpoint it was answering for dies
+#                          with it. Cutting motor power drops a standing Spot.
+# The page says at the top which of those two you are in. Read it before closing
+# this window, because the consequence is opposite in each.
 #
 # CHOICE 6 DRIVES. It takes a lease and commands motion, so that window IS the
 # class E-stop: it runs the SDK's estop_nogui.py and holds the E-stop for as long
@@ -42,8 +48,9 @@ fi
 
 # 2. What to run. Everything stays on this machine; nothing is fetched or uploaded.
 echo
-echo "Thermal inspection. Choices 1 to 5 read only: no lease, no E-stop, no"
-echo "movement commands. Choice 6 drives, and says so where it is offered."
+echo "Thermal inspection. Choices 1 to 5 never move the robot: no lease, no"
+echo "movement commands. The page can hold an E-stop if you ask it to, and"
+echo "then closing it stops Spot. Choice 6 drives, and says so where offered."
 echo "  Power on and stand the robot from the tablet. You drive; this watches."
 echo "  Ctrl-C finishes the recording and writes everything it has."
 echo "  It stops itself if the payload or the robot gets too hot."
@@ -94,7 +101,9 @@ if [[ "$choice" == "5" ]]; then
     fi
     echo
     echo "Opening the console. This window keeps it running: closing it closes the page."
-    echo "Neither this window nor the page is an E-stop. The tablet keeps that."
+    echo "This window is not an E-stop. The page is not one either until you ask it to"
+    echo "hold one, and while it does, closing either stops the robot a few seconds"
+    echo "later: cutting motor power drops a standing Spot. The page says which."
     echo
     "$python" -m thermal console
     exit_code=$?

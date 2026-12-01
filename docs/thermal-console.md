@@ -141,6 +141,13 @@ consequences, and the second is the one people do not expect:
   robot, about five seconds later, because the endpoint stops answering. That is
   the fail-safe working, not a fault. The page and the launcher both say it.
 
+Cutting motor power drops a standing Spot. So the second consequence is not
+only that the robot stops when you close a tab: it is that the robot goes down
+where it is standing. Sit it down from the tablet before you close anything
+while an endpoint is held, or accept that it falls. Nobody expects a browser
+tab to be load-bearing, which is exactly why it is written here, on the page
+and in the launcher rather than left to be discovered.
+
 It registers *alongside* whatever is already holding, never instead of it. The
 SDK's `force_simple_setup` would replace the entire configuration with one
 endpoint and silently deregister the E-stop window; `thermal/estop_hold.py`

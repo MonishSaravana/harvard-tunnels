@@ -926,6 +926,8 @@ def run_console(args) -> int:
     print("    not holding an E-stop  closing this changes nothing for the robot.")
     print("    holding an E-stop      closing this stops the robot, because the")
     print("                           endpoint stops answering and Spot cuts power.")
+    print("                           Cutting power drops a standing Spot, so sit")
+    print("                           it down from the tablet first.")
     if not getattr(args, "no_browser", False):
         threading.Timer(0.3, lambda: webbrowser.open(url)).start()
     try:
