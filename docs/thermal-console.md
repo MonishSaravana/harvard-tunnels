@@ -48,7 +48,9 @@ field 2.
 
 So the tablet can hold the lease, keep the E-stop and drive, while this
 application reads images at the same time. That is the arrangement the bring-up
-crib sheet already describes, and it is the one to use.
+crib sheet already describes, and it is the one to use when there is a tablet.
+When there is not, the console can hold an E-stop of its own — see "Ending the
+recording is not stopping the robot" below. It still does not drive.
 
 **This has not been checked against a robot.** It is read from Boston Dynamics'
 documentation and from the structure of their client code, which is strong
@@ -102,20 +104,64 @@ The reasoning:
 
 The practical consequence: on the first hardware session, drive from the tablet.
 That is what the crib sheet already says, and the lease finding above means it
-costs nothing.
+costs nothing. If the tablet is not there, drive from the operator console and
+have this one hold the E-stop; what stays true in both arrangements is that the
+thing driving and the thing recording are not the same program.
 
-## Stop is not an E-stop
+## Ending the recording is not stopping the robot
 
-The console has no Stop button that stops the robot, because it cannot stop the
-robot and a button that looked like it could would be worse than none.
+There are two controls and they do different things. Confusing them is the
+mistake this section exists to prevent.
 
-It has **End the run**, which stops capturing and writes the report — the same
-thing Ctrl-C does in the terminal. The page says so next to the button. The
-E-stop stays on the tablet, where the lease is.
+**End recording** stops capturing and writes the report — the same thing Ctrl-C
+does in the terminal. It does nothing to the robot.
 
-This matters more here than in SCOPE, where the GUI Stop at least zeroes
-velocity on something the console is itself commanding. Here there is nothing to
-zero.
+**STOP** cuts motor power. It appears only once the console is holding an
+E-stop, and it is the only control on the page that can stop Spot.
+
+This section used to say the console had no such button, because it had none:
+the E-stop lived on the tablet, and a button that looked like it could stop the
+robot without being able to would have been worse than nothing. That is still
+the right rule. What changed is that the button can now back the claim up.
+
+### Why the console can hold one
+
+The tablet is not always connected. Without it, the only thing that could stop
+Spot from this side was the separate `estop_nogui.py` window — a second terminal
+behind the browser, which nobody is looking at while they watch the page. An
+operator who needs to stop the robot should not have to find another window
+first.
+
+Authority to cut motor power belongs to whoever registers an E-stop endpoint and
+keeps a heartbeat on it. When asked, the console registers one of its own. Two
+consequences, and the second is the one people do not expect:
+
+- STOP on the page cuts power, because the endpoint says so.
+- Closing the page, quitting the console or losing the laptop also stops the
+  robot, about five seconds later, because the endpoint stops answering. That is
+  the fail-safe working, not a fault. The page and the launcher both say it.
+
+It registers *alongside* whatever is already holding, never instead of it. The
+SDK's `force_simple_setup` would replace the entire configuration with one
+endpoint and silently deregister the E-stop window; `thermal/estop_hold.py`
+copies the active configuration, appends one endpoint, then reads the robot's
+own status back and refuses — restoring what it found — if anything that was
+registered before has gone. Two E-stops that are really one is the failure
+nobody can see from the page, so it is the one case the code will not proceed
+through.
+
+None of that has run against a Spot. The coexistence refusal is covered by a
+stub in `tests/test_thermal_estop.py`, and that test is the honest account of
+what is proven and what is not.
+
+### What is still forbidden
+
+Holding an E-stop is not a lease. The console takes no lease and sends no
+movement command, so it cannot move the robot, only stop it — which is why this
+is the one piece of robot authority the package is allowed. The import walk in
+`tests/test_thermal_live.py` still fails on a lease or a command client, and a
+second test allowlists which E-stop names may be imported so that nothing else
+arrives under the same banner.
 
 ## What it shows
 
