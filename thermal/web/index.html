@@ -19,7 +19,14 @@
   <div class="right">
     <span class="railnote" id="railnote">Records only. It takes no lease and sends no movement command.</span>
     <button type="button" class="estopbtn" id="estop-stop" hidden>STOP</button>
+    <button type="button" class="iconbtn" id="open-panels" title="Panels" aria-label="Show, hide and reset panels" aria-expanded="false">&#9707;</button>
     <button type="button" class="iconbtn" id="open-setup" title="Set up the run" aria-label="Set up the run">&#9881;</button>
+  </div>
+  <div class="panelmenu" id="panelmenu" hidden role="menu" aria-labelledby="open-panels">
+    <div class="pmhead">Panels</div>
+    <div class="pmlist" id="pmlist"></div>
+    <p class="pmnote">Drag a panel by its name to move it. Pull the corner to resize. Your arrangement is remembered on this computer.</p>
+    <button type="button" class="ghostbtn small" id="panels-reset">Put everything back</button>
   </div>
 </header>
 
@@ -73,7 +80,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="telemetry">
       <div class="phead"><span class="tab">Telemetry</span></div>
       <div class="pbody">
         <div class="numbers">
@@ -163,7 +170,7 @@
     <!-- Why the threshold fires where it does, under the picture it is about.
          The detector compares every pixel against the surface around it; this
          is the shape of that comparison, with the threshold drawn across it. -->
-    <section class="panel spread">
+    <section class="panel spread" id="spread">
       <div class="phead">
         <span class="tab">This frame</span>
         <span class="muted" id="hist-note">no frame yet</span>
@@ -172,7 +179,7 @@
       <div class="pbody"><canvas id="hist" width="700" height="150"></canvas></div>
     </section>
 
-    <section class="panel record">
+    <section class="panel record" id="record">
       <div class="phead">
         <button type="button" class="tab ghost on" data-tab="stages" role="tab">Checklist <span class="count" id="stage-count"></span></button>
         <button type="button" class="tab ghost" data-tab="log" role="tab">Transcript</button>
@@ -197,7 +204,7 @@
        are linked: picking a row marks it on the map. -->
   <div class="col find">
 
-    <section class="panel mapwrap">
+    <section class="panel mapwrap" id="mapwrap">
       <div class="phead">
         <span class="tab">Map</span>
         <div class="dockopts">
@@ -212,7 +219,7 @@
       </div>
     </section>
 
-    <section class="panel findings">
+    <section class="panel findings" id="findings">
       <div class="phead">
         <span class="tab">Findings</span>
         <span class="muted" id="find-count"></span>

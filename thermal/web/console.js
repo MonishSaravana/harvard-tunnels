@@ -1624,6 +1624,267 @@ $('estop-release').addEventListener('click', async () => {
   }
 });
 
+/* ---------- the board ----------
+ *
+ * Panels can be moved, resized and hidden, and the arrangement is remembered.
+ *
+ * The default is deliberately not a free layout. Untouched, the page is the
+ * three-column grid it has always been, which is the layout that was measured
+ * to hold one screen at every size that matters. The first drag or resize
+ * switches to free placement, seeded from exactly where the panels already
+ * are, so nothing jumps under the pointer. "Put everything back" throws the
+ * saved arrangement away and returns to the grid — which is why the reset is
+ * guaranteed to fit one screen rather than having to be made to.
+ *
+ * Hiding is where the `[hidden]` trap lives: a rule that sets `display` on a
+ * class or an id beats the user agent's, and `element.hidden === true` is not
+ * evidence of anything. `.panel[hidden]` has carried that guard since the
+ * driving panel rendered on the read-only console, and the suite checks the
+ * list rather than trusting it.
+ */
+const BOARD_KEY = 'thermal-console-board-v1';
+const PANELS = [['setup', 'Run'], ['drive', 'Driving'], ['telemetry', 'Telemetry'],
+                ['dock', 'Camera streams'], ['spread', 'This frame'],
+                ['record', 'Record'], ['mapwrap', 'Map'], ['findings', 'Findings']];
+const PANEL_MIN = {width: 220, height: 92};
+let board = {free: false, panels: {}};
+
+function boardLoad() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BOARD_KEY) || 'null');
+    if (saved && typeof saved === 'object' && saved.panels) board = saved;
+  } catch (error) {
+    /* A private window, blocked site data, or something else's key. The board
+       works without it; only the memory of it is lost. */
+  }
+}
+
+function boardSave() {
+  try {
+    localStorage.setItem(BOARD_KEY, JSON.stringify(board));
+  } catch (error) {
+    /* Storage can be full or refused. Losing the arrangement is not a reason
+       to stop the arrangement working for the rest of this session. */
+  }
+}
+
+/* Which panels exist on this page. Driving is absent on the read-only entry
+ * point, and a menu offering to show a panel that is not here would be worse
+ * than one that does not mention it. */
+function boardPanels() {
+  return PANELS.map(([id, name]) => [id, name, $(id)])
+    // Driving exists in the markup on every entry point and is shown only by
+    // the one that can move the robot. Listing it here on the read-only
+    // console would offer a tick that cannot do anything, and a control that
+    // does nothing when you use it is worse than one that is not there.
+    .filter(([id, , node]) => node && (id !== 'drive' || DRIVING));
+}
+
+/* Free placement is in pixels, so an arrangement made on a wide screen is
+ * nonsense on a narrow one — panels off the right-hand edge, or stacked over
+ * each other below the breakpoint where the page gives up on one screen and
+ * stacks. Below that width the grid is used regardless, and the saved
+ * arrangement is kept rather than discarded: it is still right for the screen
+ * it was made on, and that screen is usually the one coming back. */
+function boardFits() {
+  return board.free && window.innerWidth > 1000;
+}
+
+function boardApply() {
+  document.body.classList.toggle('free', boardFits());
+  const main = document.querySelector('main');
+  const room = main.getBoundingClientRect().width;
+  for (const [id, , node] of boardPanels()) {
+    const saved = board.panels[id] || {};
+    // Driving ships hidden and is shown by its own entry point, so the board
+    // may hide it but must never be the thing that shows it.
+    if (saved.hidden) node.hidden = true;
+    else if (id !== 'drive' || DRIVING) node.hidden = false;
+    if (boardFits() && !node.hidden && typeof saved.x === 'number') {
+      // Pulled back into view if the window has narrowed since, so a panel
+      // cannot end up somewhere there is no way to grab it from.
+      const width = Math.min(saved.width, Math.max(room - 16, PANEL_MIN.width));
+      const x = Math.min(saved.x, Math.max(room - 40, 0));
+      node.style.left = `${x}px`;
+      node.style.top = `${saved.y}px`;
+      node.style.width = `${width}px`;
+      node.style.height = `${saved.height}px`;
+    } else if (!boardFits()) {
+      node.style.left = node.style.top = node.style.width = node.style.height = '';
+    }
+  }
+  boardMenu();
+}
+
+/* Freeze the panels exactly where the grid has them, then switch to free
+ * placement. Reading every rect before writing any is deliberate: writing as
+ * it goes would reflow the grid and every later measurement would be of a
+ * layout that no longer exists. */
+function boardFreeze() {
+  if (board.free) return;
+  const main = document.querySelector('main');
+  const origin = main.getBoundingClientRect();
+  const rects = boardPanels().map(([id, , node]) => [id, node.getBoundingClientRect()]);
+  for (const [id, rect] of rects) {
+    board.panels[id] = Object.assign(board.panels[id] || {}, {
+      x: Math.round(rect.left - origin.left),
+      y: Math.round(rect.top - origin.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    });
+  }
+  board.free = true;
+  boardApply();
+}
+
+function boardMenu() {
+  const list = $('pmlist');
+  list.textContent = '';
+  for (const [id, name, node] of boardPanels()) {
+    const row = document.createElement('label');
+    row.className = 'pmrow';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !node.hidden;
+    box.addEventListener('change', () => {
+      board.panels[id] = Object.assign(board.panels[id] || {}, {hidden: !box.checked});
+      boardApply();
+      boardSave();
+      boardRedraw();
+    });
+    const label = document.createElement('span');
+    label.textContent = name;
+    row.append(box, label);
+    list.append(row);
+  }
+}
+
+/* Anything drawn to a canvas is sized from its box, so a panel that changed
+ * size has to be told. Cheap, and only on the way out of a drag. */
+function boardRedraw() {
+  drawHistogram();
+  if (lastState) {
+    if (mapMode === 'cloud') drawCloud(); else drawMap(lastState);
+  }
+}
+
+function boardPointer(event) {
+  const grip = event.target.closest('[data-grip]');
+  const head = event.target.closest('.phead');
+  if (!grip && !head) return;
+  // A control in the header is a control, not a handle.
+  if (!grip && event.target.closest('button, input, select, a')) return;
+  const node = event.target.closest('.panel');
+  if (!node || !node.id) return;
+
+  event.preventDefault();
+  boardFreeze();
+  const main = document.querySelector('main');
+  const origin = main.getBoundingClientRect();
+  const start = board.panels[node.id];
+  const fromX = event.clientX;
+  const fromY = event.clientY;
+  const resizing = Boolean(grip);
+  node.classList.add('dragging');
+
+  // Measured from where the gesture began rather than accumulated step by
+  // step, so a dropped or coalesced move event cannot leave the panel
+  // permanently offset from the pointer.
+  const started = {x: start.x, y: start.y, width: start.width, height: start.height};
+  const onMove = (step) => {
+    const dx = step.clientX - fromX;
+    const dy = step.clientY - fromY;
+    if (resizing) {
+      start.width = Math.max(PANEL_MIN.width, Math.round(started.width + dx));
+      start.height = Math.max(PANEL_MIN.height, Math.round(started.height + dy));
+    } else {
+      // Clamped so a panel cannot be dropped somewhere it cannot be grabbed
+      // back from. A strip of it stays reachable on every side.
+      start.x = Math.round(Math.min(Math.max(started.x + dx, 30 - started.width),
+                                    origin.width - 40));
+      start.y = Math.round(Math.min(Math.max(started.y + dy, 0),
+                                    origin.height - 34));
+    }
+    node.style.left = `${start.x}px`;
+    node.style.top = `${start.y}px`;
+    node.style.width = `${start.width}px`;
+    node.style.height = `${start.height}px`;
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    node.classList.remove('dragging');
+    boardSave();
+    boardRedraw();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp, {once: true});
+}
+
+function boardSetUp() {
+  boardLoad();
+  for (const [, , node] of boardPanels()) {
+    const head = node.querySelector('.phead');
+    if (!head || head.querySelector('[data-grip]')) continue;
+    const hide = document.createElement('button');
+    hide.type = 'button';
+    hide.dataset.panelHide = node.id;
+    hide.title = 'Hide this panel';
+    hide.setAttribute('aria-label', `Hide ${node.id}`);
+    hide.textContent = '×';
+    hide.addEventListener('click', () => {
+      board.panels[node.id] = Object.assign(board.panels[node.id] || {}, {hidden: true});
+      boardApply();
+      boardSave();
+      boardRedraw();
+    });
+    head.append(hide);
+    const grip = document.createElement('span');
+    grip.dataset.grip = node.id;
+    grip.title = 'Drag to resize';
+    node.append(grip);
+  }
+  document.querySelector('main').addEventListener('pointerdown', boardPointer);
+  // Nothing re-read the window's width, so a free arrangement made wide stayed
+  // absolutely positioned when the window was dragged narrow, which is the
+  // case `boardFits` exists to catch. It also gives the canvases the redraw
+  // they need at a new size, which they were not getting on a plain resize.
+  let settling = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(settling);
+    settling = setTimeout(() => {
+      boardApply();
+      boardRedraw();
+    }, 160);
+  });
+  boardApply();
+}
+
+$('open-panels').addEventListener('click', () => {
+  const menu = $('panelmenu');
+  const open = menu.hidden;
+  menu.hidden = !open;
+  $('open-panels').setAttribute('aria-expanded', String(open));
+  if (open) boardMenu();
+});
+
+$('panels-reset').addEventListener('click', () => {
+  board = {free: false, panels: {}};
+  try {
+    localStorage.removeItem(BOARD_KEY);
+  } catch (error) {
+    /* Nothing to remove, or nowhere to remove it from. */
+  }
+  boardApply();
+  boardRedraw();
+});
+
+document.addEventListener('click', (event) => {
+  if ($('panelmenu').hidden) return;
+  if (event.target.closest('#panelmenu, #open-panels')) return;
+  $('panelmenu').hidden = true;
+  $('open-panels').setAttribute('aria-expanded', 'false');
+});
+
 choosePlace('room');
 drawHistogram();
 // Called rather than assumed: the markup ships with one of the two canvases
@@ -1631,6 +1892,7 @@ drawHistogram();
 // without changing both would otherwise render two maps on top of each other.
 applyMapMode();
 applyLayout();
+boardSetUp();
 applyRemembered();
 startPolling();
 pollEstop();

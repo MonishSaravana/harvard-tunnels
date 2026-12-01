@@ -484,6 +484,59 @@ body.running .mapwrap .tip { display: none; }
   #map, #cloud { max-height: 24vh; }
 }
 
+/* ---------- the board ---------- */
+/* Untouched, the page is the three-column grid above, which is the layout
+   measured to hold one screen. The first drag switches to free placement,
+   seeded from where the panels already are. "Put everything back" drops this
+   class and the grid returns, which is why the reset is known to fit rather
+   than having to be made to. */
+body.free main { display: block; position: relative; }
+body.free .col { display: contents; }
+body.free .panel { position: absolute; margin: 0; }
+body.free .panel.dragging { z-index: 5; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55); }
+body.free .phead { cursor: move; }
+body.free .dock, body.free .record, body.free .findings, body.free .spread { flex: 1 1 auto; }
+
+/* The corner. Present in both modes so the affordance does not appear only
+   after you have already discovered the thing it affords. */
+[data-grip] {
+  position: absolute; right: 0; bottom: 0; width: 15px; height: 15px;
+  cursor: nwse-resize; opacity: 0.5;
+  background:
+    linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 62%,
+                    transparent 62%, transparent 74%, var(--line-2) 74%,
+                    var(--line-2) 86%, transparent 86%);
+}
+[data-grip]:hover { opacity: 1; }
+[data-panel-hide] {
+  margin-left: auto; background: none; border: 0; color: var(--subtle);
+  font-size: 15px; line-height: 1; padding: 0 2px; border-radius: 2px;
+}
+[data-panel-hide]:hover { color: var(--text); background: var(--raise); }
+/* The gear already claims the right-hand end of the Run header. */
+#setup [data-panel-hide] { margin-left: 4px; }
+
+.panelmenu[hidden] { display: none; }
+.panelmenu {
+  position: absolute; top: 44px; right: 12px; z-index: 20;
+  display: flex; flex-direction: column; gap: 8px;
+  width: 232px; padding: 11px 12px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 2px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+.pmhead {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--subtle); font-weight: 600;
+}
+.pmlist { display: flex; flex-direction: column; gap: 2px; }
+.pmrow {
+  display: flex; align-items: center; gap: 8px;
+  padding: 3px 4px; border-radius: 2px; cursor: pointer; font-size: 12px;
+}
+.pmrow:hover { background: var(--panel-2); }
+.pmrow input { width: auto; flex: none; }
+.pmnote { margin: 0; color: var(--subtle); font-size: 11px; line-height: 1.45; }
+
 /* ---------- the hidden guard, for everything added below ---------- */
 /* Same trap as `.panel` and `#map`: a class or id that sets `display` beats
    the user agent's `[hidden]` rule, and `element.hidden === true` is then not
