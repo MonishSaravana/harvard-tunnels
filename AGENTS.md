@@ -56,3 +56,13 @@
   no robot.
 - Check visual changes with the offline demo, `python -m thermal demo`. Do not use a live robot for
   output formatting.
+- For the browser console, drive the page rather than reading the markup, and check it at a laptop
+  size. Every defect found in it so far was found that way and none by the suite: a start button
+  that moved between the glance and the click, a layout 693 px past one screen, a placeholder
+  painting over live frames, a retired label the script put back at runtime, and a driving panel
+  rendering on the read-only console.
+- When you check whether something is on screen, measure whether it renders, not what its
+  attribute says. `element.hidden === true` reports the attribute; a CSS rule that sets `display`
+  on the element's class overrides it, and the element is visible anyway. That gap hid the driving
+  panel bug from two people reading the same markup. `getBoundingClientRect().height > 0` or
+  `getComputedStyle(el).display` is the question worth asking.
