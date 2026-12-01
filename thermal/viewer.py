@@ -542,7 +542,8 @@ def save_thermal_frame(thermal, path: Path) -> tuple[Path, float, float, bool]:
 
 
 def thermal_over_visual(values: np.ndarray, thermal_K, rgb: np.ndarray, visual_K,
-                        *, low: float, high: float, alpha: float = 0.6
+                        *, low: float, high: float, alpha: float = 0.6,
+                        offset_px: tuple[float, float] = (0.0, 0.0)
                         ) -> tuple[np.ndarray, tuple[int, int, int, int] | None]:
     """The thermal image painted over the visual one, plus the box it covers.
 
@@ -557,6 +558,12 @@ def thermal_over_visual(values: np.ndarray, thermal_K, rgb: np.ndarray, visual_K
     So: good enough to point at a wall across a room and say "that patch, there",
     and not good enough to measure from. Findings are placed from depth, never
     from this.
+
+    `offset_px` shifts the thermal sample by a fixed number of thermal pixels.
+    It is what an operator sets by sliding the thermal image until edges line
+    up, and it corrects the parallax above at one distance only — the distance
+    they judged it at. It does not make this a measurement, and nothing
+    downstream reads it.
 
     The box the thermal actually covers comes back with the image, because a
     viewer who does not know where it ends reads the uncovered edges as cold.
@@ -578,8 +585,9 @@ def thermal_over_visual(values: np.ndarray, thermal_K, rgb: np.ndarray, visual_K
     # Direction of each visual ray, then straight back onto the thermal array.
     x = (uu - visual_K.cx) / visual_K.fx
     y = (vv - visual_K.cy) / visual_K.fy
-    tu = np.rint(x * thermal_K.fx + thermal_K.cx).astype(np.int64)
-    tv = np.rint(y * thermal_K.fy + thermal_K.cy).astype(np.int64)
+    dx, dy = offset_px
+    tu = np.rint(x * thermal_K.fx + thermal_K.cx + dx).astype(np.int64)
+    tv = np.rint(y * thermal_K.fy + thermal_K.cy + dy).astype(np.int64)
     inside = ((tu >= 0) & (tu < values.shape[1]) & (tv >= 0) & (tv < values.shape[0]))
     if not inside.any():
         return rgb.copy(), None

@@ -142,10 +142,11 @@ function drawStages(state) {
   $('stage-count').textContent = state.stages.length
     ? (failed ? `— ${failed} of ${state.stages.length} did not work` : `— ${state.stages.length} ok`)
     : '';
-  // A failure is the one thing worth opening the fold for by itself.
-  if (failed && !$('fold-stages').dataset.opened) {
-    $('fold-stages').open = true;
-    $('fold-stages').dataset.opened = '1';
+  // A failure is the one thing worth pulling the operator's eye by itself.
+  const stagesTab = document.querySelector('.tab[data-tab="stages"]');
+  if (failed && !stagesTab.dataset.shown) {
+    stagesTab.dataset.shown = '1';
+    showTab('stages');
   }
   if (!state.stages.length) {
     // The offline demo touches no robot, so it has nothing to check. Saying so
@@ -414,12 +415,16 @@ function paintCloud(points, route) {
 }
 
 function drawResult(state) {
-  const box = $('fold-result');
+  const tab = document.querySelector('.tab[data-tab="result"]');
   if (!state.result || state.running) {
-    box.hidden = true;
+    tab.hidden = true;
     return;
   }
-  box.hidden = false;
+  // Appears only once there is something written, and takes the eye once,
+  // because at that point the run is over and the files are the point.
+  const firstTime = tab.hidden;
+  tab.hidden = false;
+  if (firstTime) showTab('result');
   const files = state.result.files || {};
   const list = $('files');
   list.textContent = '';
@@ -492,11 +497,12 @@ function drawState(state) {
   drawResult(state);
 
   const log = $('transcript');
+  const pane = log.parentElement;
   const text_ = (state.transcript || []).join('\n');
   if (log.textContent !== text_) {
-    const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+    const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 24;
     log.textContent = text_;
-    if (atBottom) log.scrollTop = log.scrollHeight;
+    if (atBottom) pane.scrollTop = pane.scrollHeight;
   }
 }
 
@@ -547,6 +553,19 @@ $('stop').addEventListener('click', async () => {
     $('stop').disabled = false;
   }
 });
+
+function showTab(name) {
+  for (const tab of document.querySelectorAll('.tab')) {
+    tab.classList.toggle('on', tab.dataset.tab === name);
+  }
+  for (const pane of document.querySelectorAll('.pane')) {
+    pane.classList.toggle('on', pane.dataset.pane === name);
+  }
+}
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => showTab(tab.dataset.tab));
+}
 
 $('stop-top').addEventListener('click', () => $('stop').click());
 
@@ -602,6 +621,139 @@ for (const key of REMEMBERED) {
   if (field) field.addEventListener('change', rememberSoon);
 }
 $('realistic').addEventListener('change', rememberSoon);
+
+/* ---------- driving ----------
+ *
+ * Ported from the SCOPE console's key handling, which has been used on a
+ * robot. The parts that matter are not the key map but the five ways movement
+ * is given up without the operator saying so: a key released, the window
+ * losing focus, the tab being hidden, the page going away, and the repeat
+ * stopping. Each of those ends with the robot being told, not merely with this
+ * page forgetting.
+ */
+
+const DRIVING = document.body.dataset.drive === '1';
+const held = new Set();
+let driveState = null;
+
+function keyName(event) {
+  const key = event.key.toLowerCase();
+  return {arrowup: 'w', arrowleft: 'a', arrowdown: 's', arrowright: 'd'}[key]
+    || ('wasd'.includes(key) && key.length === 1 ? key : null);
+}
+
+function canDrive() {
+  return DRIVING && driveState && driveState.armed && !document.hidden
+    && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+}
+
+function paintHeld() {
+  for (const key of document.querySelectorAll('.key')) {
+    key.classList.toggle('held', held.has(key.dataset.key));
+  }
+}
+
+async function sendKeys(released = false) {
+  if (!DRIVING || !driveState?.armed) return;
+  try {
+    driveState = await api('/api/drive/keys', {keys: [...held], released});
+  } catch (error) {
+    held.clear();
+    paintHeld();
+    $('drive-state').textContent = error.message;
+    $('drive-state').className = 'muted locked';
+  }
+}
+
+function clearMovement() {
+  if (!held.size) return;
+  held.clear();
+  paintHeld();
+  sendKeys(true);
+}
+
+function drawDrive(state) {
+  if (!DRIVING) return;
+  driveState = state;
+  const label = $('drive-state');
+  label.className = 'muted' + (state.armed ? ' ready' : state.error ? ' locked' : '');
+  label.textContent = state.error ? state.error
+    : state.armed ? `armed · ${state.speed_ms.toFixed(2)} m/s`
+    : state.connected ? 'connected, locked' : 'not connected';
+  $('drive-arm').hidden = state.armed;
+  $('drive-disarm').hidden = !state.armed;
+  if (!state.armed && held.size) { held.clear(); paintHeld(); }
+}
+
+async function pollDrive() {
+  if (!DRIVING) return;
+  try {
+    drawDrive(await api('/api/drive'));
+  } catch (error) {
+    /* The state poll reports a console that has stopped answering. */
+  }
+}
+
+if (DRIVING) {
+  $('drive').hidden = false;
+
+  document.addEventListener('keydown', (event) => {
+    const key = keyName(event);
+    if (!key || !canDrive()) return;
+    event.preventDefault();
+    if (!held.has(key)) { held.add(key); paintHeld(); sendKeys(); }
+  });
+  document.addEventListener('keyup', (event) => {
+    const key = keyName(event);
+    if (!key || !held.has(key)) return;
+    event.preventDefault();
+    held.delete(key);
+    paintHeld();
+    sendKeys(true);
+  });
+  window.addEventListener('blur', clearMovement);
+  window.addEventListener('pagehide', clearMovement);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearMovement();
+  });
+
+  // Re-sending while a key is held is also how the server knows somebody is
+  // still here. Stop sending and it locks movement on its own.
+  setInterval(() => { if (held.size && canDrive()) sendKeys(); }, 100);
+  setInterval(pollDrive, 500);
+
+  $('drive-arm').addEventListener('click', async () => {
+    $('drive-arm').disabled = true;
+    try {
+      drawDrive(await api('/api/drive/arm', {}));
+    } catch (error) {
+      $('drive-state').textContent = error.message;
+      $('drive-state').className = 'muted locked';
+    } finally {
+      $('drive-arm').disabled = false;
+    }
+  });
+  $('drive-disarm').addEventListener('click', async () => {
+    clearMovement();
+    try {
+      drawDrive(await api('/api/drive/disarm', {why: 'locked from the page'}));
+    } catch (error) {
+      /* The poll will show where it ended up. */
+    }
+  });
+  $('drive-speed').addEventListener('input', () => {
+    const speed = Number($('drive-speed').value) / 100;
+    $('drive-speed-label').textContent = `${speed.toFixed(2)} m/s`;
+  });
+  $('drive-speed').addEventListener('change', async () => {
+    try {
+      await api('/api/drive/speed', {speed: Number($('drive-speed').value) / 100});
+    } catch (error) {
+      /* The readout shows the limit the server actually applied. */
+    }
+  });
+  pollDrive();
+}
 
 choosePlace('room');
 applyLayout();

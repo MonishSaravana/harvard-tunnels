@@ -17,120 +17,137 @@
 
 <main>
 
-  <!-- ---------- setup ---------- -->
-  <section class="panel" id="setup">
-    <h2>Start a run</h2>
+  <!-- ---------- left: what to do, then what the numbers say ---------- -->
+  <section class="panel side" id="setup">
 
-    <!-- Shown instead of the form once a run is going, so the cameras get the
-         width. Nothing on the form can be changed mid-run anyway. -->
     <div id="running-summary" hidden>
       <div class="sumline"><span id="sum-place"></span><span class="muted" id="sum-knobs"></span></div>
-      <button id="stop-top" class="danger">End the run</button>
-      <p class="estop">This page cannot stop the robot. <b>End the run</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
+      <button id="stop-top" class="danger">End recording</button>
+      <p class="estop">This page cannot stop the robot. <b>End recording</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
     </div>
 
     <div id="setup-form">
-    <div class="field">
-      <div class="label">Where are you?</div>
-      <div class="toggle" id="place" role="radiogroup" aria-label="Where are you">
-        <button type="button" role="radio" data-place="room" class="on" aria-checked="true">In a room</button>
-        <button type="button" role="radio" data-place="tunnel" aria-checked="false">In a tunnel</button>
-        <button type="button" role="radio" data-place="demo" aria-checked="false">Show me first</button>
-      </div>
-      <div class="explain stack" id="place-explain">
-        <p data-place="room" class="on">A classroom, lab, workshop, anywhere indoors. Warm things at any height are reported, so a laptop on a desk counts. No AprilTag expected.</p>
-        <p data-place="tunnel">A steam tunnel with pipework overhead. Only findings 1.00 to 2.10 m off the floor are reported. The rest are set aside with the reason kept, not deleted.</p>
-        <p data-place="demo">No robot at all. Renders a simulated room and writes the same pictures a real run writes, so you can see the output before you need it.</p>
-      </div>
-    </div>
+      <h2>Start a run</h2>
 
-    <div class="field robot-only">
-      <div class="label">Robot</div>
-      <div class="pair">
-        <input id="host" value="192.168.80.3" spellcheck="false" aria-label="Robot address">
-        <input id="user" value="user" spellcheck="false" aria-label="Robot username">
-      </div>
-      <div class="explain stack">
-        <p data-place="room" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
-        <p data-place="tunnel" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
-        <p data-place="demo">Not used by the offline demo, which contacts no robot.</p>
-      </div>
-    </div>
-
-    <details class="knobs">
-      <summary>Knobs <span class="muted">&mdash; the defaults run a session on their own</span></summary>
-
-      <div class="knob">
-        <label for="delta">Threshold above local background</label>
-        <div class="row">
-          <input type="number" id="delta" step="0.5" min="0.5" max="40" placeholder="6.0">
-          <span class="unit">C</span>
+      <div class="field">
+        <div class="label">Where are you?</div>
+        <div class="toggle" id="place" role="radiogroup" aria-label="Where are you">
+          <button type="button" role="radio" data-place="room" class="on" aria-checked="true">In a room</button>
+          <button type="button" role="radio" data-place="tunnel" aria-checked="false">In a tunnel</button>
+          <button type="button" role="radio" data-place="demo" aria-checked="false">Show me first</button>
         </div>
-        <p class="tip">6 suits steam pipework. Indoors, <b>3</b> picks up laptops and people. If the frame fills with junk regions, <b>10</b> or more. Always a difference from the surrounding surface in the same frame, never an absolute temperature.</p>
-      </div>
-
-      <div class="knob">
-        <label for="frames">Captures</label>
-        <div class="row"><input type="number" id="frames" value="24" min="1" max="500"><span class="unit">frames</span></div>
-        <p class="tip">How many captures to take. <b>60</b> for a longer walk.</p>
-      </div>
-
-      <div class="knob">
-        <label for="period">Minimum between captures</label>
-        <div class="row"><input type="number" id="period" value="0" step="0.5" min="0" max="60"><span class="unit">s</span></div>
-        <p class="tip">Set <b>2</b> to stop at points and capture there, if the seconds-per-capture figure comes back slow.</p>
-      </div>
-
-      <div class="knob">
-        <label for="chunk">Check findings every</label>
-        <div class="row"><input type="number" id="chunk" value="8" min="0" max="100"><span class="unit">captures</span></div>
-        <p class="tip">Runs what has been caught so far through the detector, so a long walk is not silent. Costs a short pause in capture each time. <b>0</b> turns it off.</p>
-      </div>
-
-      <div class="knob">
-        <label for="mode">Capture mode</label>
-        <div class="row">
-          <select id="mode">
-            <option value="auto">auto</option>
-            <option value="radiometric">radiometric</option>
-            <option value="colourised">colourised</option>
-          </select>
+        <div class="explain stack" id="place-explain">
+          <p data-place="room" class="on">A classroom, lab, workshop, anywhere indoors. Warm things at any height are reported, so a laptop on a desk counts. No AprilTag expected.</p>
+          <p data-place="tunnel">A steam tunnel with pipework overhead. Only findings 1.00 to 2.10 m off the floor are reported. The rest are set aside with the reason kept, not deleted.</p>
+          <p data-place="demo">No robot at all. Renders a simulated room and writes the same pictures a real run writes, so you can see the output before you need it.</p>
         </div>
-        <p class="tip"><b>radiometric</b> forces the per-pixel Celsius path. <b>colourised</b> skips it entirely and gives an ordering, not degrees &mdash; use it only if the raw path is misbehaving and you just want pictures.</p>
       </div>
 
-      <div class="knob demo-only">
-        <label class="check"><input type="checkbox" id="realistic"> Blur and roughen the frames</label>
-        <p class="tip">The fixture is flat boxes, so without this its edges are sharper than any lens produces.</p>
-      </div>
-
-      <div class="knob robot-only">
-        <div class="label">Where a run stops itself</div>
-        <div class="heats">
-          <div class="row"><label for="max_payload_c">payload</label><input type="number" id="max_payload_c" value="42" step="1" min="20" max="60"><span class="unit">C</span></div>
-          <div class="row"><label for="max_battery_c">battery</label><input type="number" id="max_battery_c" value="52" step="1" min="20" max="70"><span class="unit">C</span></div>
-          <div class="row"><label for="max_motor_c">motor</label><input type="number" id="max_motor_c" value="85" step="1" min="40" max="110"><span class="unit">C</span></div>
+      <div class="field robot-only">
+        <div class="label">Robot</div>
+        <div class="pair">
+          <input id="host" value="192.168.80.3" spellcheck="false" aria-label="Robot address">
+          <input id="user" value="user" spellcheck="false" aria-label="Robot username">
         </div>
-        <p class="tip">The Spot CAM+IR is rated to 45 C; 42 leaves a margin, and in a warm room it is the one most likely to end a run early. Raise it only while watching the number yourself. These come from published ratings and have not been checked against a robot.</p>
+        <div class="explain stack">
+          <p data-place="room" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
+          <p data-place="tunnel" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
+          <p data-place="demo">Not used by the offline demo, which contacts no robot.</p>
+        </div>
       </div>
-    </details>
 
-    <div class="go">
-      <button id="start" class="primary">Start the run</button>
-      <button id="stop" class="danger" hidden>End the run</button>
-    </div>
-    <div class="explain stack" id="go-note">
-      <p data-place="room" class="on">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
-      <p data-place="tunnel" class="on">Nothing is sent anywhere. Everything is written to a folder on this laptop.</p>
-      <p data-place="demo">No robot is touched. Everything is written to a folder on this laptop.</p>
-    </div>
-    <p class="estop">This page cannot stop the robot. <b>End the run</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
-    </div>
-  </section>
+      <details class="knobs">
+        <summary>Knobs <span class="muted">&mdash; the defaults run a session on their own</span></summary>
 
-  <!-- ---------- live ---------- -->
-  <section class="panel" id="live">
+        <div class="knob">
+          <label for="delta">Threshold above local background</label>
+          <div class="row">
+            <input type="number" id="delta" step="0.5" min="0.5" max="40" placeholder="6.0">
+            <span class="unit">C</span>
+          </div>
+          <p class="tip">6 suits steam pipework. Indoors, <b>3</b> picks up laptops and people. If the frame fills with junk regions, <b>10</b> or more. Always a difference from the surrounding surface in the same frame, never an absolute temperature.</p>
+        </div>
 
+        <div class="knob">
+          <label for="frames">Captures</label>
+          <div class="row"><input type="number" id="frames" value="24" min="1" max="500"><span class="unit">frames</span></div>
+          <p class="tip">How many captures to take. <b>60</b> for a longer walk.</p>
+        </div>
+
+        <div class="knob">
+          <label for="period">Minimum between captures</label>
+          <div class="row"><input type="number" id="period" value="0" step="0.5" min="0" max="60"><span class="unit">s</span></div>
+          <p class="tip">Set <b>2</b> to stop at points and capture there, if the seconds-per-capture figure comes back slow.</p>
+        </div>
+
+        <div class="knob">
+          <label for="chunk">Check findings every</label>
+          <div class="row"><input type="number" id="chunk" value="8" min="0" max="100"><span class="unit">captures</span></div>
+          <p class="tip">Runs what has been caught so far through the detector, so a long walk is not silent. Costs a short pause in capture each time. <b>0</b> turns it off.</p>
+        </div>
+
+        <div class="knob">
+          <label for="mode">Capture mode</label>
+          <div class="row">
+            <select id="mode">
+              <option value="auto">auto</option>
+              <option value="radiometric">radiometric</option>
+              <option value="colourised">colourised</option>
+            </select>
+          </div>
+          <p class="tip"><b>radiometric</b> forces the per-pixel Celsius path. <b>colourised</b> skips it entirely and gives an ordering, not degrees &mdash; use it only if the raw path is misbehaving and you just want pictures.</p>
+        </div>
+
+        <div class="knob demo-only">
+          <label class="check"><input type="checkbox" id="realistic"> Blur and roughen the frames</label>
+          <p class="tip">The fixture is flat boxes, so without this its edges are sharper than any lens produces.</p>
+        </div>
+
+        <div class="knob robot-only">
+          <div class="label">Where a run stops itself</div>
+          <div class="heats">
+            <div class="row"><label for="max_payload_c">payload</label><input type="number" id="max_payload_c" value="42" step="1" min="20" max="60"><span class="unit">C</span></div>
+            <div class="row"><label for="max_battery_c">battery</label><input type="number" id="max_battery_c" value="52" step="1" min="20" max="70"><span class="unit">C</span></div>
+            <div class="row"><label for="max_motor_c">motor</label><input type="number" id="max_motor_c" value="85" step="1" min="40" max="110"><span class="unit">C</span></div>
+          </div>
+          <p class="tip">The Spot CAM+IR is rated to 45 C; 42 leaves a margin, and in a warm room it is the one most likely to end a run early. Raise it only while watching the number yourself. These come from published ratings and have not been checked against a robot.</p>
+        </div>
+      </details>
+
+      <div class="go">
+        <button id="start" class="primary">Start recording</button>
+        <button id="stop" class="danger" hidden>End recording</button>
+      </div>
+      <div class="explain stack" id="go-note">
+        <p data-place="room" class="on">This records while you drive from the tablet. Nothing is sent anywhere; everything is written to a folder on this laptop.</p>
+        <p data-place="tunnel" class="on">This records while you drive from the tablet. Nothing is sent anywhere; everything is written to a folder on this laptop.</p>
+        <p data-place="demo">No robot is touched. Everything is written to a folder on this laptop.</p>
+      </div>
+      <p class="estop">This page cannot stop the robot, and it never moves it. <b>End recording</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
+    </div>
+
+    <!-- Driving. Present only on the entry point that can move the robot. -->
+    <div class="drive" id="drive" hidden>
+      <div class="label">Driving <span class="muted" id="drive-state">not connected</span></div>
+      <div class="keypad" id="keypad" aria-hidden="true">
+        <span class="key" data-key="w">W</span>
+        <span class="key" data-key="a">A</span>
+        <span class="key" data-key="s">S</span>
+        <span class="key" data-key="d">D</span>
+      </div>
+      <div class="row">
+        <button id="drive-arm" class="primary small">Arm driving</button>
+        <button id="drive-disarm" class="danger small" hidden>Lock driving</button>
+      </div>
+      <div class="row speedrow">
+        <label for="drive-speed">Speed limit</label>
+        <input type="range" id="drive-speed" min="5" max="35" step="1" value="20">
+        <span class="unit" id="drive-speed-label">0.20 m/s</span>
+      </div>
+      <p class="tip" id="drive-note">W A S D or the arrow keys. Commands expire 0.35 s after they are sent, so Spot stops on its own if this laptop does. The class E-stop is the launcher's window, not this page.</p>
+    </div>
+
+    <!-- The numbers stay put whether or not a run is going. -->
     <div class="numbers">
       <div class="num"><div class="n" id="n-captures">&mdash;</div><div class="k">captures</div></div>
       <div class="num" data-needs-robot><div class="n" id="n-cycle">&mdash;</div><div class="k">s per capture</div></div>
@@ -141,6 +158,16 @@
     </div>
     <p class="explain" id="numbers-note" hidden></p>
     <div class="progress"><div class="bar-fill" id="progress"></div></div>
+
+    <div class="mapwrap">
+      <div class="label">The walk, from above</div>
+      <canvas id="map" width="560" height="300"></canvas>
+      <p class="tip" id="map-note">The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</p>
+    </div>
+  </section>
+
+  <!-- ---------- right: what the robot sees, and the record ---------- -->
+  <section class="panel main" id="live">
 
     <div class="dock" id="dock">
       <div class="dockbar">
@@ -158,52 +185,48 @@
         </div>
       </div>
 
+      <!-- The overlay is the one that gets looked at, so it gets the room. -->
       <div class="grid" id="grid">
-        <figure class="cell" data-view="visual">
-          <div class="shot"><img id="img-visual" hidden alt="the visual camera"><span class="empty">waiting for a frame</span></div>
-          <figcaption>visual <span class="muted">what the body camera sees</span></figcaption>
-        </figure>
-        <figure class="cell" data-view="thermal">
-          <div class="shot"><img id="img-thermal" hidden alt="the thermal camera"><span class="empty">waiting for a frame</span></div>
-          <figcaption>thermal <span class="muted" id="thermal-units">apparent temperature</span></figcaption>
-        </figure>
-        <figure class="cell" data-view="overlay">
+        <figure class="cell lead" data-view="overlay">
           <div class="shot"><img id="img-overlay" hidden alt="thermal over visual"><span class="empty">waiting for a frame</span></div>
           <figcaption>thermal over visual <span class="muted">near things are offset</span></figcaption>
         </figure>
+        <figure class="cell" data-view="thermal">
+          <div class="shot"><img id="img-thermal" hidden alt="the thermal camera"><span class="empty">waiting</span></div>
+          <figcaption>thermal <span class="muted" id="thermal-units">apparent temperature</span></figcaption>
+        </figure>
         <figure class="cell" data-view="depth">
-          <div class="shot"><img id="img-depth" hidden alt="the depth camera"><span class="empty">waiting for a frame</span></div>
-          <figcaption>depth <span class="muted">black is no depth, so nothing places there</span></figcaption>
+          <div class="shot"><img id="img-depth" hidden alt="the depth camera"><span class="empty">waiting</span></div>
+          <figcaption>depth <span class="muted">black places nothing</span></figcaption>
+        </figure>
+        <figure class="cell" data-view="visual">
+          <div class="shot"><img id="img-visual" hidden alt="the visual camera"><span class="empty">waiting</span></div>
+          <figcaption>visual <span class="muted">the body camera</span></figcaption>
         </figure>
         <figure class="cell" data-view="cloud" hidden>
           <div class="shot"><canvas id="cloud" width="960" height="720"></canvas></div>
           <figcaption>point cloud <span class="muted" id="cloud-count">the walk so far</span></figcaption>
         </figure>
       </div>
-      <p class="tip">The thermal and visual cameras are treated as sharing one optical centre, which is false on the robot: near things are offset, far things line up. Good enough to say &ldquo;that patch, there&rdquo;, not good enough to measure from. Findings are placed from depth, never from the overlay. The point cloud is a thinned sketch for watching, not the map &mdash; the map is in the recording.</p>
     </div>
 
-    <details class="fold" id="fold-map" open>
-      <summary>The walk, from above</summary>
-      <canvas id="map" width="760" height="280"></canvas>
-      <p class="tip" id="map-note">A plan view, deliberately less than Rerun. The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</p>
-    </details>
-
-    <details class="fold" id="fold-stages">
-      <summary>Checklist <span class="count" id="stage-count"></span></summary>
-      <ul id="stages"><li class="none">nothing yet</li></ul>
-    </details>
-
-    <details class="fold" id="fold-log">
-      <summary>Transcript</summary>
-      <pre id="transcript"></pre>
-    </details>
-
-    <details class="fold" id="fold-result" hidden open>
-      <summary>What it wrote</summary>
-      <ul id="files"></ul>
-      <p class="tip" id="rerun-note"></p>
-    </details>
+    <!-- One region, three things, so none of them costs a scroll. -->
+    <div class="record">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab on" data-tab="stages" role="tab">Checklist <span class="count" id="stage-count"></span></button>
+        <button type="button" class="tab" data-tab="log" role="tab">Transcript</button>
+        <button type="button" class="tab" data-tab="result" role="tab" hidden>What it wrote</button>
+        <span class="tabnote" id="dock-note">The thermal and visual cameras are treated as sharing one lens, which they do not: near things are offset. Findings are placed from depth, never from the overlay.</span>
+      </div>
+      <div class="tabbody">
+        <div class="pane on" data-pane="stages"><ul id="stages"><li class="none">nothing yet</li></ul></div>
+        <div class="pane" data-pane="log"><pre id="transcript"></pre></div>
+        <div class="pane" data-pane="result">
+          <ul id="files"></ul>
+          <p class="tip" id="rerun-note"></p>
+        </div>
+      </div>
+    </div>
   </section>
 
 </main>

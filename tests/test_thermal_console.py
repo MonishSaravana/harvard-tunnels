@@ -283,12 +283,77 @@ class WordingTests(unittest.TestCase):
         # reaches the operator is spread across both files.
         self.copy = self.page + Path("thermal/web/console.js").read_text()
 
-    def test_the_button_is_not_called_a_stop(self):
-        self.assertIn("End the run", self.page)
-        self.assertNotIn(">Stop<", self.page)
-        self.assertNotIn("E-STOP", self.page.upper().replace("E-STOP IS ON THE TABLET", "")
-                         .replace("NO LEASE, NO E-STOP", "")
-                         .replace("THIS PAGE CANNOT STOP THE ROBOT", ""))
+    def test_no_control_on_the_page_is_labelled_an_estop(self):
+        """What matters is what a *control* claims, not how often the word appears.
+
+        An earlier version of this test kept a list of approved sentences and
+        asserted the word "E-stop" appeared nowhere else. That punished adding
+        honest safety wording: it failed the first time a line was added saying
+        the E-stop is the launcher's window. The question worth asking is
+        narrower and does not rot — does anything clickable call itself one?
+        """
+        import re
+        labels = re.findall(r"<button[^>]*>(.*?)</button>", self.page, re.S | re.I)
+        self.assertTrue(labels, "no buttons found; the parse is wrong")
+        # Any wording that offers to stop the *robot* rather than the recording.
+        # "e-stop" and a bare "Stop" were the first two; the others are here
+        # because a reviewer asked whether a button called "Emergency stop"
+        # would be caught, and it would not have been.
+        forbidden = ("e-stop", "estop", "emergency", "kill", "halt", "abort")
+        for label in labels:
+            text = re.sub(r"<[^>]+>", "", label).strip().lower()
+            for word in forbidden:
+                self.assertNotIn(word, text,
+                                 f"a control offers to stop the robot: {text!r}")
+            self.assertNotEqual(text, "stop", "a bare Stop button reads as an E-stop")
+        self.assertIn("End recording", self.page)
+
+    def test_a_control_that_offered_to_stop_the_robot_would_fail_this(self):
+        """The guard above is only worth having if it actually catches one.
+
+        Checked against the real page with one label swapped, so the test
+        cannot quietly stop catching anything the way its predecessor did.
+        """
+        import re
+        for pretend in ("Emergency stop", "E-STOP", "Kill", "Halt", "Abort", "Stop"):
+            probe = self.page.replace(">End recording<", f">{pretend}<", 1)
+            labels = re.findall(r"<button[^>]*>(.*?)</button>", probe, re.S | re.I)
+            texts = [re.sub(r"<[^>]+>", "", l).strip().lower() for l in labels]
+            caught = any(
+                any(word in t for word in
+                    ("e-stop", "estop", "emergency", "kill", "halt", "abort"))
+                or t == "stop"
+                for t in texts)
+            self.assertTrue(caught, f"a button called {pretend!r} would slip through")
+
+    def test_every_mention_of_the_estop_puts_it_somewhere_else(self):
+        """The page may name the E-stop, but only to say where it actually is."""
+        import re
+        for sentence in re.findall(r"[^.>]*e-stop[^.<]*", self.page, re.I):
+            lowered = sentence.lower()
+            self.assertTrue(
+                any(where in lowered for where in
+                    ("tablet", "launcher", "no lease", "not this page")),
+                f"a mention of the E-stop that does not say where it is: {sentence!r}")
+
+    def test_the_buttons_say_recording_rather_than_running(self):
+        """"Start the run" can be read as "start moving", next to a robot.
+
+        The application records while somebody else drives. Both buttons name
+        that, so neither can be mistaken for a motion control by someone
+        glancing at the screen with their other hand on a tablet.
+        """
+        self.assertIn(">Start recording<", self.page)
+        self.assertIn(">End recording<", self.page)
+        self.assertNotIn(">Start the run<", self.page)
+
+    def test_the_page_says_who_is_driving(self):
+        """The header alone is not enough: it is also said beside the button."""
+        self.assertIn("you drive from the tablet", self.page)
+        self.assertIn("records while you drive from the tablet", self.page)
+
+    def test_the_page_says_it_never_moves_the_robot(self):
+        self.assertIn("it never moves it", self.page)
 
     def test_the_page_says_where_the_estop_actually_is(self):
         self.assertIn("This page cannot stop the robot", self.page)
