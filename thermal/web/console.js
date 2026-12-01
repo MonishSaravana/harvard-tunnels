@@ -1420,6 +1420,10 @@ if (DRIVING) {
  * this whole control exists to avoid.
  */
 let estopState = {held: false, cut: false, acquiring: false};
+/* The tip's own markup, captured before anything overwrites it. The script
+ * rewrites this element in three of its four states, and one of those writes
+ * used to destroy the <span id="estop-timeout"> living inside it. */
+const ESTOP_TIP_HTML = $('estop-tip').innerHTML;
 
 function drawEstop(state) {
   estopState = state;
@@ -1444,7 +1448,6 @@ function drawEstop(state) {
   $('estop-release').hidden = !held;
   $('estop-hold').textContent = busy ? 'taking it…' : 'Hold the E-stop';
   $('estop-hold').disabled = busy;
-  if (state.timeout_s) $('estop-timeout').textContent = String(state.timeout_s);
 
   $('railnote').textContent = held
     ? 'Records only, and holds an E-stop. Closing this page drops a standing robot.'
@@ -1468,6 +1471,25 @@ function drawEstop(state) {
   // is the markup and the script disagreeing in the state where somebody is
   // standing over a robot on the floor.
   else if (cut) $('estop-tip').textContent = 'Press ALLOW POWER when the robot is clear and you are ready for it to take weight again.';
+  // While an endpoint is held, the paragraph above already says what cutting
+  // power does, so this says the other consequence instead of repeating that
+  // one. Repeating it cost 16px and pushed the side column 25px past one
+  // screen at 1280x800 — in the one state no offline demo can reach.
+  else if (held) $('estop-tip').innerHTML =
+    'Closing this page or losing this laptop also stops the robot, after '
+    + '<span id="estop-timeout">5</span> seconds of silence.';
+  // Restored rather than left alone. Once a cut had written over this, the tip
+  // went on telling the operator to press ALLOW POWER long after power had
+  // been allowed again.
+  else $('estop-tip').innerHTML = ESTOP_TIP_HTML;
+
+  // Last, and looked up again each time, because every branch above can
+  // replace the element this lives inside. Writing it first threw on a null
+  // element the moment a cut had rewritten the tip, and `pollEstop` swallows
+  // that: the chip and the buttons kept updating while the paragraph beneath
+  // them stayed frozen on "it has fallen" after power was allowed again.
+  const timeout = $('estop-timeout');
+  if (state.timeout_s && timeout) timeout.textContent = String(state.timeout_s);
 }
 
 async function pollEstop() {
