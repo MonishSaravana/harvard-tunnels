@@ -335,7 +335,11 @@ function shownViews() {
  * "One large" and then finding it in a dropdown. It is a map, so it lives in
  * the map panel behind a plan/3D toggle, where someone looking for a map
  * looks. */
-let mapMode = 'plan';
+/* The 3D view is what this panel opens on. It was behind a chip defaulting to
+ * the plan, and the room went unfound twice by the person who asked for it —
+ * which is a fact about the control, not about them. The plan is still one
+ * click away and is the better view for reading an address off. */
+let mapMode = 'cloud';
 
 function applyMapMode() {
   for (const button of document.querySelectorAll('[data-mapmode]')) {
@@ -399,12 +403,17 @@ async function drawCloud() {
 function paintCloud(points, route) {
   const canvas = $('cloud');
   const context = canvas.getContext('2d');
-  const { width, height } = canvas;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = canvas.clientWidth || 560;
+  const height = canvas.clientHeight || 360;
+  if (canvas.width !== Math.round(width * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.fillStyle = '#0a0714';
   context.fillRect(0, 0, width, height);
-  // What the caption says is the map's own account of itself: how much it has,
-  // and whether it is behind. A room drawn from a backlog is a room that
-  // stopped being current, and saying so is the whole point of the worker.
+
   const behind = lastMapNote;
   $('cloud-count').textContent = behind
     ? behind
@@ -413,9 +422,9 @@ function paintCloud(points, route) {
       : 'the walk so far';
   $('cloud-count').classList.toggle('behind', Boolean(behind));
   if (!points.length) {
-    context.fillStyle = '#848d92';
-    context.font = '20px system-ui, sans-serif';
-    context.fillText('the room appears here as it is walked', 28, 44);
+    context.fillStyle = '#6c6286';
+    context.font = '12px system-ui, sans-serif';
+    context.fillText('the room appears here as it is walked', 16, 28);
     return;
   }
 
@@ -423,54 +432,140 @@ function paintCloud(points, route) {
   // Z followed by a tilt, written out rather than carried in a matrix library.
   const yaw = -0.62;
   const tilt = 0.52;
-  const cy = Math.cos(yaw);
-  const sy = Math.sin(yaw);
-  const ct = Math.cos(tilt);
-  const st = Math.sin(tilt);
-  const flat = ([x, y, z]) => {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const ct = Math.cos(tilt), st = Math.sin(tilt);
+  const flat = (x, y, z) => {
     const rx = x * cy - y * sy;
     const ry = x * sy + y * cy;
     return [rx, ry * st - z * ct];
   };
 
-  const screen = points.map((p) => flat(p));
-  const xs = screen.map((p) => p[0]);
-  const ys = screen.map((p) => p[1]);
-  const pad = 30;
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
+  const marks = (lastState && lastState.marks) || [];
+  // The extent covers the room, the walk and every mark, so nothing a person
+  // is looking for can sit outside the picture.
+  const corners = points.map((p) => flat(p[0], p[1], p[2]));
+  for (const [x, y] of route) corners.push(flat(x, y, 0));
+  for (const m of marks) corners.push(flat(m.x, m.y, m.height_m || 0));
+
+  const xs = corners.map((p) => p[0]);
+  const ys = corners.map((p) => p[1]);
+  const pad = 26;
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
   const scale = Math.min((width - pad * 2) / Math.max(maxX - minX, 0.5),
-                         (height - pad * 2) / Math.max(maxY - minY, 0.5));
+                         (height - pad * 2 - 16) / Math.max(maxY - minY, 0.5));
   const ox = width / 2 - ((minX + maxX) / 2) * scale;
   const oy = height / 2 - ((minY + maxY) / 2) * scale;
+  const at = (x, y, z) => {
+    const [px, py] = flat(x, y, z);
+    return [ox + px * scale, oy + py * scale];
+  };
 
-  // Far points first, so near surfaces end up drawn over the ones behind them.
-  const order = points.map((p, index) => index)
-    .sort((a, b) => screen[b][1] - screen[a][1]);
-  const size = Math.max(1.4, Math.min(3.2, 140 / Math.sqrt(points.length)));
-  for (const index of order) {
-    const [sxp, syp] = screen[index];
-    const [, , , r, g, b] = points[index];
-    context.fillStyle = `rgb(${r},${g},${b})`;
-    context.fillRect(ox + sxp * scale, oy + syp * scale, size, size);
+  // The floor, on a one-metre grid. Without it the points float in nothing and
+  // there is no way to read a distance off the picture at all.
+  const wx = points.map((p) => p[0]);
+  const wy = points.map((p) => p[1]);
+  const floorX = [Math.floor(Math.min(...wx)), Math.ceil(Math.max(...wx))];
+  const floorY = [Math.floor(Math.min(...wy)), Math.ceil(Math.max(...wy))];
+  context.lineWidth = 1;
+  context.strokeStyle = 'rgba(124, 110, 160, 0.17)';
+  for (let x = floorX[0]; x <= floorX[1]; x += 1) {
+    const a = at(x, floorY[0], 0), b = at(x, floorY[1], 0);
+    context.beginPath();
+    context.moveTo(a[0], a[1]);
+    context.lineTo(b[0], b[1]);
+    context.stroke();
+  }
+  for (let y = floorY[0]; y <= floorY[1]; y += 1) {
+    const a = at(floorX[0], y, 0), b = at(floorX[1], y, 0);
+    context.beginPath();
+    context.moveTo(a[0], a[1]);
+    context.lineTo(b[0], b[1]);
+    context.stroke();
   }
 
+  // Surfaces, drawn far-to-near and coloured by height rather than by what the
+  // colour camera saw. Height is the cue that makes a room look like a room;
+  // RGB at this point density is noise wearing the colours of furniture.
+  const zs = points.map((p) => p[2]);
+  const lowZ = Math.min(...zs), highZ = Math.max(...zs);
+  const spanZ = Math.max(highZ - lowZ, 0.4);
+  const screen = points.map((p) => at(p[0], p[1], p[2]));
+  const order = points.map((_, index) => index)
+    .sort((a, b) => screen[b][1] - screen[a][1]);
+  const size = Math.max(1.2, Math.min(2.6, 120 / Math.sqrt(points.length)));
+  for (const index of order) {
+    const share = (points[index][2] - lowZ) / spanZ;
+    const tone = Math.round(70 + share * 115);
+    context.fillStyle = `rgba(${Math.round(tone * 0.82)}, ${Math.round(tone * 0.86)}, ${tone}, 0.72)`;
+    context.fillRect(screen[index][0], screen[index][1], size, size);
+  }
+
+  // The walk, at the floor, where the robot stood.
   if (route.length > 1) {
     context.strokeStyle = '#3ecf9b';
-    context.lineWidth = 2.4;
+    context.lineWidth = 2.2;
     context.lineJoin = 'round';
     context.beginPath();
     route.forEach(([x, y], index) => {
-      // The walk is drawn at the floor, which is where the robot stood.
-      const [sxp, syp] = flat([x, y, 0]);
-      const px = ox + sxp * scale;
-      const py = oy + syp * scale;
+      const [px, py] = at(x, y, 0);
       return index ? context.lineTo(px, py) : context.moveTo(px, py);
     });
     context.stroke();
+    const [sx0, sy0] = at(route[0][0], route[0][1], 0);
+    context.fillStyle = '#3ecf9b';
+    context.beginPath();
+    context.arc(sx0, sy0, 3.4, 0, Math.PI * 2);
+    context.fill();
   }
+
+  // Findings last, over everything, each with a line dropped to the floor.
+  // Without the drop line a circle in a three-quarter view could be anywhere
+  // along that direction, which is the one question the picture is asked.
+  const hottest = Math.max((lastState && lastState.hottest) || 0, 1);
+  for (const mark of marks) {
+    const height = typeof mark.height_m === 'number' ? mark.height_m : 0;
+    const [px, py] = at(mark.x, mark.y, height);
+    const [fx, fy] = at(mark.x, mark.y, 0);
+    context.strokeStyle = mark.reported ? 'rgba(245, 165, 36, 0.45)' : 'rgba(154, 144, 178, 0.4)';
+    context.lineWidth = 1;
+    context.setLineDash([3, 3]);
+    context.beginPath();
+    context.moveTo(px, py);
+    context.lineTo(fx, fy);
+    context.stroke();
+    context.setLineDash([]);
+
+    const radius = mark.reported ? 8 + 3 * Math.min(mark.delta / hottest, 1) : 7;
+    context.beginPath();
+    context.arc(px, py, radius, 0, Math.PI * 2);
+    if (mark.reported) {
+      context.fillStyle = inferno(0.3 + 0.7 * Math.min(mark.delta / hottest, 1));
+      context.fill();
+    }
+    context.lineWidth = 1.6;
+    context.strokeStyle = mark.reported ? 'rgba(10, 7, 20, 0.6)' : '#9a90b2';
+    context.stroke();
+    context.fillStyle = mark.reported ? '#140b02' : '#9a90b2';
+    context.font = '600 10px ui-monospace, Menlo, monospace';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(String(mark.n), px, py);
+  }
+  context.textAlign = 'left';
+  context.textBaseline = 'alphabetic';
+
+  // A metre, so a distance can be read off rather than guessed at.
+  const bar = Math.abs(at(1, 0, 0)[0] - at(0, 0, 0)[0]);
+  context.strokeStyle = 'rgba(154, 144, 178, 0.75)';
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(12, height - 10);
+  context.lineTo(12 + bar, height - 10);
+  context.stroke();
+  context.fillStyle = 'rgba(154, 144, 178, 0.9)';
+  context.font = '10px ui-monospace, Menlo, monospace';
+  context.fillText('1 m', 12, height - 15);
 }
 
 let resultSignature = '';
@@ -1531,6 +1626,10 @@ $('estop-release').addEventListener('click', async () => {
 
 choosePlace('room');
 drawHistogram();
+// Called rather than assumed: the markup ships with one of the two canvases
+// hidden and the chips set to match, and a default changed in the script
+// without changing both would otherwise render two maps on top of each other.
+applyMapMode();
 applyLayout();
 applyRemembered();
 startPolling();
