@@ -129,7 +129,15 @@ or stops at inspection points and captures several frames there. The synthetic s
 works this way, since it decimates the walk rather than slowing it, and each frame carries the
 timestamp it would have had.
 
-**The application never commands the robot.** It reads state, pose and images and captures
+> **No longer true of the whole repository.** This section describes the design
+> of the recording half and still holds for `thermal/`, which is held to it by
+> an import test. Driving was added later, at the maintainer's request, in a
+> separate `drive/` package that takes a lease and commands motion; it cannot be
+> reached from `thermal/`, and a test enforces that. The reasoning below is why
+> the recording half is built the way it is, not a claim about what the
+> repository can do. See the safety section of the README.
+
+**The recording half never commands the robot.** It reads state, pose and images and captures
 thermal. It takes no lease, owns no E-stop, and has no drive, stand, power or posture path. The
 image and robot-state services are read-only and need no lease, so there is nothing to interlock
 and nothing that can go wrong with motion if the application stops mid-run. That is a better
@@ -194,7 +202,8 @@ against stub clients, never against hardware. What to run is under "Running it" 
    visits. Scored against synthetic scenario pairs where the change is known.
 6. **Live Spot source.** A thermal source reading the real payload behind the same interface as the
    synthetic one, so the stages above run unchanged. It reads only: no lease, no E-stop, no
-   movement commands. The user drives with the tablet. Per-pixel temperature comes from the raw
+   movement commands. The user drives with the tablet, or from the laptop through `drive/`, which
+   is a separate package this source cannot reach. Per-pixel temperature comes from the raw
    log-point path, which is store-then-retrieve rather than a stream, while the video path is
    colourised and lossy; the colourised relative-brightness mode stays as the fallback, not as an
    equal possibility, and the source says in the code and in the output which mode is running. The

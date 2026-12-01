@@ -9,6 +9,7 @@ version with none of the guards in it. So most of this is about the cases where
 a command must *not* go out.
 """
 
+import re
 import threading
 import time
 import unittest
@@ -421,6 +422,30 @@ class LauncherTests(unittest.TestCase):
 
     def test_the_driving_choice_starts_the_drive_entry_point(self):
         self.assertIn("-m drive", self.launcher)
+
+    def test_no_document_claims_the_whole_project_cannot_move_the_robot(self):
+        """That claim was true until driving landed, and then it was dangerous.
+
+        It survived in the launcher's own header, in AGENTS.md and in the crib
+        sheet after `drive/` existed — a file offering to drive the robot said
+        the application never sends it anywhere. Anything that says the
+        application reads only must now say which half.
+        """
+        import pathlib
+        blanket = re.compile(
+            r"(this |the )?application (reads only|never commands|never sends)",
+            re.I)
+        offenders = []
+        for path in (list(pathlib.Path("docs").glob("*.md"))
+                     + [pathlib.Path("AGENTS.md"), pathlib.Path("README.md"),
+                        pathlib.Path("Start Thermal Inspection.command")]):
+            if not path.exists():
+                continue
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if blanket.search(line) and "recording half" not in line:
+                    offenders.append(f"{path}:{number}: {line.strip()[:70]}")
+        self.assertEqual(offenders, [],
+                         "a document claims the whole project cannot move the robot")
 
 
 class SeparationTests(unittest.TestCase):

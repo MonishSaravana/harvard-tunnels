@@ -1,7 +1,9 @@
 # Bring-up crib sheet
 
-One page for the first session with the robot. Nothing in this file commands
-Spot: you drive with the tablet, and the tablet keeps the E-stop.
+One page for the first session with the robot. Choices 1 to 5 command nothing:
+you drive with the tablet, and the tablet keeps the E-stop. Choice 6 drives
+from the laptop and is a different procedure, at the bottom of this page. For a
+first session, use the tablet.
 
 ## Before you leave
 
@@ -32,11 +34,32 @@ It asks where you are:
 | **2  In a tunnel** | a steam tunnel, pipework overhead | Only findings 1.0 to 2.1 m off the floor are reported. The rest are set aside with the reason kept, not deleted. |
 | **3  Repeat visit** | you have a route saved from an earlier run | Measures against that route and says what changed. |
 | **4  Show me first** | no robot, any time | Renders a simulated room. Nothing is captured and nothing is connected to. |
-| **5  Open the page** | you would rather click than read a terminal | Opens a browser console on this laptop. Same choices as buttons, the knobs labelled, and the numbers worth watching in one place. It reads only, like the rest. |
+| **5  Open the page** | you would rather click than read a terminal | Opens a browser console on this laptop. Same choices as buttons, the knobs labelled, and the numbers worth watching in one place. It reads only, like 1 to 4. |
+| **6  Drive and record** | you want to drive from the laptop instead of the tablet | **This one moves the robot.** The window becomes the class E-stop and must stay open. See below. |
 
 Press Return for a room. That is the whole procedure: it checks the laptop,
 connects, settles the byte order, runs the payload checks, captures 24 frames,
 builds the map, opens the 3D view, and writes one folder with everything in it.
+
+## If you drive from the laptop (choice 6)
+
+Everything above assumes the tablet drives. Choice 6 is the exception and it
+changes where the E-stop lives, which is the only part worth memorising.
+
+- **That terminal window becomes the E-stop.** It runs the SDK's own
+  `estop_nogui.py`: space stops, `r` releases, `q` quits and closes the page.
+  Keep it open and where you can reach it. Every other window in this project
+  is not an E-stop; this one is.
+- **It needs the Spot SDK checkout** at `./spot-sdk`, because that is where the
+  E-stop program lives. Without it, choice 6 refuses to start rather than
+  driving without one.
+- **Driving stays locked** until the E-stop is released and a fresh reading says
+  Spot is standing still. W A S D or the arrow keys, 0.05 to 0.35 m/s.
+- **Commands expire 0.35 s after they are sent**, so Spot stops on its own if
+  the laptop sleeps, the Wi-Fi drops or the program dies. Letting go of the key
+  stops it sooner; this is the floor, not the plan.
+- Nothing in this has been run on a robot. The first time should be the E-stop
+  window open, somebody's hand on the tablet, and one tap of `W`.
 
 **The page is not an E-stop either.** Closing it, or closing the terminal window
 that keeps it running, stops the recording and nothing else. "End the run" on

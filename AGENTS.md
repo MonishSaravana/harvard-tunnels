@@ -1,8 +1,9 @@
 # Project preferences
 
-- This repository is the thermal tunnel inspection application: a read-only Spot payload
-  application and an independent project, not a Boston Dynamics product. Present it as a practical
-  engineering repository, not a product pitch.
+- This repository is the thermal tunnel inspection application and an independent project, not a
+  Boston Dynamics product. Present it as a practical engineering repository, not a product pitch.
+  It is in two halves and the distinction is load-bearing: `thermal/` reads and cannot move the
+  robot, `drive/` moves it and cannot be reached from `thermal/`.
 - Keep the README useful to someone trying to understand or run the current code: start with what
   works and its limits, give copyable setup and launch commands, and explain findings and limits in
   concrete units. Separate what has been run here, what the offline demo does, and future plans.
@@ -30,12 +31,19 @@
 
 ## Safety
 
-- This application reads only: no lease, no E-stop claim, no movement commands. The operator drives
-  with the tablet and the tablet keeps the E-stop.
-  `test_no_module_imports_a_command_lease_or_estop_service` in `tests/test_thermal_live.py` walks
-  every import in `thermal/` and fails if any of them could move the robot. Keep that test and do
-  not weaken it.
-- The launcher window is not an E-stop, and no document or label may suggest otherwise.
+- The recording half reads only: `thermal/` takes no lease, claims no E-stop and sends no movement
+  command. `test_no_module_imports_a_command_lease_or_estop_service` in `tests/test_thermal_live.py`
+  walks every import in `thermal/` and fails if any of them could move the robot, and a test in
+  `tests/test_drive.py` fails if anything in `thermal/` imports `drive`, which would reach all three
+  at one remove. Keep both and do not weaken them.
+- The driving half commands the robot and is held to the behaviour it was ported with: nothing
+  moves until a fresh reading says Spot is standing still, every command expires at the robot
+  after 0.35 s, and velocity goes to zero on key release, on disarm, when the page stops
+  reporting, on any failure and on shutdown. `drive/` requires the class E-stop and never claims
+  or releases it.
+- The class E-stop belongs to the launcher window that runs the SDK's own `estop_nogui.py`, which
+  only the driving choice starts. Every other launcher window is not an E-stop, the browser page
+  is never an E-stop, and no document or label may suggest otherwise.
 - Preserve the heat abort. The payload is rated lower than the robot, so the run stops when the
   payload or robot temperatures pass the limit, and also when those readings stop arriving: an
   unanswered reading is not a safe one.
