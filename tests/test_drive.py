@@ -431,14 +431,41 @@ class LauncherTests(unittest.TestCase):
         the application never sends it anywhere. Anything that says the
         application reads only must now say which half.
         """
-        blanket = re.compile(
-            r"(this |the )?application (reads only|never commands|never sends)",
+        # Written first as `application (reads only|never commands|...)`, which
+        # matched one subject noun. Probed afterwards against the phrasings a
+        # person would actually write, and seven of eight slipped through —
+        # including "Nothing here commands the robot", which is within a word
+        # of what the crib sheet really said. That instance was found by
+        # reading, not by this.
+        #
+        # So the claim is matched by its predicate, whoever the subject is, and
+        # a line may carry one only if it also says which half it is about.
+        claim = re.compile(
+            r"(reads only|read-only"
+            r"|never (commands|moves|sends|touches)"
+            r"|cannot move the robot"
+            r"|takes no lease|no lease, no e-stop"
+            r"|nothing (here|in this file) commands)",
             re.I)
+        scoped = re.compile(
+            r"(`?thermal/`?|recording half|choices? 1 to 5|`?drive/`?"
+            r"|which half|driving half|read-only half)", re.I)
+        # Scope is often a line or two above the claim — a table row naming the
+        # choice, a heading, or a note declaring what a whole section is about.
+        # Checking the claim's line alone flags correct prose, and a guard that
+        # flags correct prose is one the next person deletes.
+        window = 8
         offenders = []
         for path in self.prose_files():
-            for number, line in enumerate(path.read_text().splitlines(), 1):
-                if blanket.search(line) and "recording half" not in line:
-                    offenders.append(f"{path}:{number}: {line.strip()[:70]}")
+            lines = path.read_text().splitlines()
+            declared = any(scoped.search(line) for line in lines[:40])
+            for number, line in enumerate(lines, 1):
+                if not claim.search(line):
+                    continue
+                nearby = lines[max(0, number - 1 - window):number + 1]
+                if declared or any(scoped.search(near) for near in nearby):
+                    continue
+                offenders.append(f"{path}:{number}: {line.strip()[:70]}")
         self.assertEqual(offenders, [],
                          "a document claims the whole project cannot move the robot")
 

@@ -239,7 +239,8 @@ addressing and recording. With `--host 192.168.80.3` it also checks the robot, w
 first few checks from [the hardware checklist](spot-thermal-hardware-checks.md): that a capture
 comes back and in which mode, how long a store-and-retrieve cycle takes, whether the IR pointing
 angle can be read, whether the temperatures the heat abort depends on populate, whether depth
-comes back, and whether Spot can see any fiducials. It reads only, and it deletes the log point
+comes back, and whether Spot can see any fiducials. Like the rest of `thermal/` it reads only,
+and it deletes the log point
 it makes. Run it before going to a tunnel.
 
 **Score the detector** against the injected ground truth:
@@ -388,7 +389,7 @@ finding is a place worth looking at rather than a diagnosis.
   statement at the robot to settle, and it cannot be diagnosed afterwards from a recording.
 - Whether reading IR data and reading the IR pointing angle need a lease has not been confirmed.
 
-  The read-only design above assumes they do not. If reading itself turns out to need one, that
+  The read-only design of `thermal/` above assumes they do not. If reading itself turns out to need one, that
   assumption has to be revisited, not worked around.
 - The live source has never been run against a robot. It is exercised in the tests against stub
   clients built from the SDK's own protobuf messages, so a field that moves breaks a test rather
