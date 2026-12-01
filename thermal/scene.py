@@ -300,8 +300,8 @@ def classroom_scene(**overrides) -> "TunnelScene":
 
     The tunnel walk is pitched 20 degrees up because the pipes are at the crown.
     A room keeps what matters between knee and head height, so this looks almost
-    level and sweeps instead: a 32 degree lens sees a narrow cone, and standing
-    still in the middle of a room shows one slice of it. The sweep is slow
+    level and sweeps instead: one standing view shows a slice of a room even at
+    the datasheet's 69 degrees across. The sweep is slow
     enough that a target is tracked through several frames rather than swept
     past between two.
 
@@ -383,8 +383,8 @@ class TunnelScene:
 
     The camera is pitched up because the pipes are at the crown: looking level
     keeps them out of frame until they are too far away to resolve. It does not
-    pan by default. A 32-degree field of view at the middle of a 2.2 m corridor
-    already spans both walls beyond about 4 m, so panning buys coverage the walk
+    pan by default. A 69-degree field of view at the middle of a 2.2 m corridor
+    already spans both walls beyond about 1.6 m, so panning buys coverage the walk
     gives for free, and a pan sampled at this frame rate aliases: a target is
     swept past between two frames instead of being tracked through several. The
     sweep parameters are kept for runs that want to exercise that. The default
