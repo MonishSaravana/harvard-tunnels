@@ -1447,19 +1447,27 @@ function drawEstop(state) {
   if (state.timeout_s) $('estop-timeout').textContent = String(state.timeout_s);
 
   $('railnote').textContent = held
-    ? 'Records only, and holds an E-stop. Closing this page stops the robot.'
+    ? 'Records only, and holds an E-stop. Closing this page drops a standing robot.'
     : 'Records only. It takes no lease and sends no movement command.';
 
+  // "it may sit down where it is" was here, and it was the comfortable half of
+  // the truth: cutting motor power does not sit Spot down, it drops it. The
+  // script writes over the markup, so a sentence softened here is the one the
+  // operator actually reads however careful index.html is.
   $('estop-say').innerHTML = cut
-    ? 'Motor power is <b>cut</b>. Spot will not move until you allow it again, and it may sit down where it is. Check the robot before allowing power.'
+    ? 'Motor power is <b>cut</b>. If Spot was standing it has fallen, and it will not move until you allow power again. Check the robot before you do.'
     : held
-      ? 'This console is holding an E-stop. <b>STOP</b> at the top cuts motor power. <b>End recording</b> is a different button and does nothing to the robot.'
+      ? 'This console is holding an E-stop. <b>STOP</b> at the top cuts motor power, which drops a standing robot &mdash; sit it down from the tablet first if you can. <b>End recording</b> is a different button and does nothing to the robot.'
       : 'This page never moves the robot. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing here can stop Spot until this console holds an E-stop.';
 
   const problem = state.error || '';
   $('estop-tip').classList.toggle('bad', !!problem);
   if (problem) $('estop-tip').textContent = problem;
-  else if (cut) $('estop-tip').textContent = 'Press STOP again to allow power once the robot is clear.';
+  // Names the button by the label it is actually wearing. It said "press STOP
+  // again" while the control had already renamed itself to ALLOW POWER, which
+  // is the markup and the script disagreeing in the state where somebody is
+  // standing over a robot on the floor.
+  else if (cut) $('estop-tip').textContent = 'Press ALLOW POWER when the robot is clear and you are ready for it to take weight again.';
 }
 
 async function pollEstop() {

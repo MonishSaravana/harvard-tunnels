@@ -503,6 +503,96 @@ class LauncherTests(unittest.TestCase):
                          pathlib.Path("Start Thermal Inspection.command")])
         return [path for path in candidates if path.exists()]
 
+    @staticmethod
+    def console_banner():
+        """The lines `run_console` prints, which no guard here used to read.
+
+        `prose_files` covers what an operator reads in a file. It does not
+        cover what they read in the terminal the moment the console starts,
+        because those sentences are string literals in Python rather than
+        prose on disk. That gap is not theoretical: the banner explained both
+        E-stop states carefully and then stopped one sentence short of the
+        consequence, and nothing failed.
+
+        Pulled out by walking the AST rather than grepping the file, so that a
+        sentence moved into a helper or split across a parenthesised string is
+        still seen.
+        """
+        import ast
+        import pathlib
+        tree = ast.parse(pathlib.Path("thermal/console.py").read_text())
+        function = next((node for node in ast.walk(tree)
+                         if isinstance(node, ast.FunctionDef) and node.name == "run_console"),
+                        None)
+        assert function is not None, "run_console is gone; this guard is reading nothing"
+        said = []
+        for node in ast.walk(function):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                said.append(node.value)
+        return "\n".join(said)
+
+    def test_the_console_banner_is_read_by_something(self):
+        """A guard that silently matches an empty string is worse than none.
+
+        If `run_console` is renamed or the banner moves, the helper above
+        returns nothing and every check over it passes vacuously. So the
+        banner's existence is asserted separately from its contents.
+        """
+        banner = self.console_banner()
+        self.assertGreater(len(banner), 200,
+                           "the console banner is missing or no longer where this looks")
+        self.assertIn("E-stop", banner)
+
+    def test_everywhere_the_estop_is_offered_says_what_holding_it_costs(self):
+        """AGENTS.md requires this in every place, so every place is checked.
+
+        The rule was written before it was true: it said the page, the launcher
+        and the docs all say what holding an E-stop costs, and none of them did.
+        Making a rule true once is not the same as keeping it true, which is
+        what this is for. Cutting motor power drops a standing robot, so an
+        operator who is told they can stop Spot from a browser tab and not told
+        what that does to a standing robot has been told the comfortable half.
+        """
+        import pathlib
+        surfaces = {
+            "the page": pathlib.Path("thermal/web/index.html"),
+            "the script": pathlib.Path("thermal/web/console.js"),
+            "the launcher": pathlib.Path("Start Thermal Inspection.command"),
+            "the console doc": pathlib.Path("docs/thermal-console.md"),
+        }
+        # Any wording that gets the consequence across. Deliberately a claim and
+        # not a sentence: pinning the exact words is how the launcher came to
+        # say the same false thing as the README in its own phrasing and walk
+        # past the guard watching for the README's version.
+        says_it = ("drops a standing", "falls", "on the floor", "fall over",
+                   "sit it down", "drop a standing")
+        missing = [name for name, path in surfaces.items()
+                   if path.exists() and not any(w in path.read_text().lower() for w in says_it)]
+        banner = self.console_banner().lower()
+        if not any(word in banner for word in says_it):
+            missing.append("the startup banner")
+        self.assertEqual(missing, [],
+                         "offers the E-stop without saying it drops a standing robot")
+
+    def test_the_console_banner_does_not_describe_only_the_smaller_half(self):
+        """The same offence the launcher committed, in the place nothing watched.
+
+        A line about closing the window that mentions the recording and not the
+        robot is true while nothing is held and dangerously incomplete once
+        something is. The launcher said exactly that for most of a day.
+        """
+        banner = self.console_banner()
+        for line in banner.splitlines():
+            stripped = line.strip()
+            lowered = stripped.lower()
+            mentions_closing = any(word in lowered for word in
+                                   ("closing", "ctrl-c", "quitting", "closes the console"))
+            if not mentions_closing or "recording" not in lowered:
+                continue
+            if not any(word in lowered for word in ("robot", "spot", "power", "e-stop")):
+                self.fail(f"the banner describes closing the console without saying "
+                          f"what it does to the robot: {stripped!r}")
+
     def test_no_document_says_quitting_only_writes_the_report(self):
         """Quitting the driving window stops the robot as well, and that is the half
         a skimmer needs. An unscoped sentence about quitting sat three lines under

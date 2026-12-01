@@ -577,9 +577,22 @@ class WordingTests(unittest.TestCase):
         Holding an endpoint means quitting the console stops the robot. That is
         the correct behaviour and a genuine surprise, so it is stated on the
         page rather than left in a docstring.
+
+        This pinned the exact sentence "Closing this page stops the robot" and
+        broke the moment that sentence was improved to say the robot falls —
+        which is the failure mode of every wording pin in this file: it watches
+        a string and calls it a claim. The claim is what matters, so the check
+        is now that the script tells the operator closing the page does
+        something to the robot, however it words it.
         """
-        script = Path("thermal/web/console.js").read_text()
-        self.assertIn("Closing this page stops the robot", script)
+        script = Path("thermal/web/console.js").read_text().lower()
+        closing = [line for line in script.splitlines()
+                   if "closing this page" in line or "closing the page" in line]
+        self.assertTrue(closing, "the script never says what closing the page does")
+        self.assertTrue(
+            any(any(word in line for word in ("robot", "spot", "power"))
+                for line in closing),
+            "the script mentions closing the page without saying it reaches the robot")
         self.assertIn("seconds of silence", self.page)
 
     def test_the_page_says_it_takes_no_lease(self):
