@@ -206,6 +206,46 @@ class UnsupportedFieldTests(unittest.TestCase):
         self.assertNotIn('id="previous"', page)
 
 
+class ScriptSelectorTests(unittest.TestCase):
+    """Every selector the script binds must match something in the page.
+
+    The redesign renamed the dock's layout buttons from `.chip` to `.chip-btn`
+    and the listener kept the old selector, so "All four" and "One large" did
+    nothing — silently, with the suite green, because nothing asserted that a
+    listener was attached to anything. A class rename that strands a selector
+    is the most likely way this page breaks, and it leaves no trace.
+    """
+
+    def setUp(self):
+        self.page = Path("thermal/web/index.html").read_text()
+        self.script = Path("thermal/web/console.js").read_text()
+
+    def test_every_class_selector_in_the_script_exists_in_the_page(self):
+        import re
+        # Class selectors the script queries for, with any attribute filter
+        # stripped: `.chip-btn[data-layout]` is satisfied by class `chip-btn`.
+        selectors = set(re.findall(r"querySelector(?:All)?\('\.([a-z0-9-]+)", self.script))
+        missing = [name for name in sorted(selectors)
+                   if f'class="{name}"' not in self.page
+                   and f'class="{name} ' not in self.page
+                   and f' {name}"' not in self.page
+                   and f' {name} ' not in self.page]
+        self.assertEqual(missing, [],
+                         "the script queries a class the page does not define")
+
+    def test_every_id_the_script_uses_exists_in_the_page(self):
+        import re
+        ids = set(re.findall(r"\$\('([a-z0-9-]+)'\)", self.script))
+        missing = [name for name in sorted(ids) if f'id="{name}"' not in self.page]
+        self.assertEqual(missing, [],
+                         "the script reaches for an id the page does not have")
+
+    def test_the_layout_buttons_are_reachable(self):
+        """The specific breakage above, named so it cannot come back quietly."""
+        self.assertIn('class="chip-btn', self.page)
+        self.assertIn("querySelectorAll('.chip-btn[data-layout]')", self.script)
+
+
 class RememberedSettingsTests(unittest.TestCase):
     """Settings outlive a run, and a password never joins them."""
 
