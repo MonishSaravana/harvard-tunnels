@@ -33,6 +33,15 @@
 *.tiff
 *.bmp
 *.webp
+
+# The one exception, and it is narrow on purpose. The README's screenshots live
+# here, and the blanket rule above meant they were never committed at all: the
+# README has been pointing at three images GitHub cannot find. Only pictures of
+# this program's own interface and of the offline demo's simulated room belong
+# in here. Nothing captured by a robot camera, anywhere, ever.
+!docs/images/
+!docs/images/*.png
+!docs/images/*.jpg
 *.mp4
 *.mov
 *.sqlite

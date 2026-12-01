@@ -41,18 +41,20 @@ Three things it deliberately does not do:
 ## What it looks like
 
 The console. Pick where you are, press one button, watch it run. Everything the robot sees, the
-live numbers, and the map on one screen.
+live numbers, the map, and every place it found, on one screen without scrolling. Point at the
+thermal frame and it reads out how far that spot sits above the surface around it.
 
-![The browser console during a run](docs/images/console.jpg)
+![The console after an offline demo run: four camera views, a histogram of the frame, a plan map and a list of nine findings](docs/images/console.jpg)
 
-One thermal frame. Colour is temperature; the labels here were added by hand to make the picture
-readable, and the program never produces them.
+One thermal frame, exactly as the program writes it. Colour is temperature, the bar beside it
+carries the degrees, and the ring marks the hottest point with its reading. Nothing in it is
+named: there is no object detection here and no model, only warm regions and where they are.
 
 ![A thermal frame of a simulated room, with a radiator, two laptops, a person and a cold window](docs/images/thermal-frame.png)
 
 The map built while walking, with each place it found numbered on it.
 
-![The 3D map of a simulated room with seven numbered findings](docs/images/map-3d.png)
+![The map of a simulated room, in 3D and from above, with nine numbered places and the line the robot walked](docs/images/map-3d.png)
 
 Every picture here is rendered from a simulated room. Nothing in this repository was captured in
 a tunnel or anywhere else.
