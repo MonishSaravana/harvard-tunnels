@@ -183,6 +183,12 @@ class RunState:
             # map: the real one is built by the pipeline and written to the
             # recording. Capped so a long run cannot grow it without bound.
             self.cloud = []
+            # The room filling in as it is walked, integrated on its own worker.
+            # Replaced per run so one run never shows another's map.
+            if getattr(self, "livemap", None) is not None:
+                self.livemap.close()
+            from .livemap import LiveMap
+            self.livemap = LiveMap()
             self.units = "celsius"
             self.frame = None
             self.frame_id = ""
@@ -222,6 +228,7 @@ class RunState:
                 "marks": list(self.finding_marks),
                 "frame_id": self.frame_id,
                 "cloud_points": len(self.cloud),
+                "map": self.livemap.snapshot() if self.livemap else None,
                 "has_frame": self.frame is not None,
                 "has_visual": self.frame is not None and self.frame.rgbd is not None,
                 "stopping": self.stop_requested,
@@ -292,6 +299,12 @@ class ConsoleWatch(Watch):
             self.state.route_points.append([round(float(position[0]), 3),
                                             round(float(position[1]), 3)])
         self._add_to_cloud(frame)
+        # Hands the frame over and returns; the integrate happens elsewhere, so
+        # a slow map never delays a capture.
+        try:
+            self.state.livemap.integrate(frame)
+        except Exception:                      # noqa: BLE001 - a view never stops a run
+            pass
 
     def _add_to_cloud(self, frame) -> None:
         """A thinned sample of this frame's surfaces, in world coordinates.
@@ -621,9 +634,15 @@ class Handler(BaseHTTPRequestHandler):
             # Fetched only while the panel is open, and separately from the
             # state poll, because it is much the largest thing served here.
             with self.console.state.lock:
-                cloud = list(self.console.state.cloud)
+                livemap = self.console.state.livemap
+                sketch = list(self.console.state.cloud)
                 route = list(self.console.state.route_points)
-            return self._json(200, {"points": cloud, "route": route})
+            # The integrated map when there is one, the raw sketch until then,
+            # so the panel is never empty while the first frames are processing.
+            built = livemap.cloud() if livemap else []
+            return self._json(200, {"points": built or sketch, "route": route,
+                                    "built": bool(built),
+                                    "map": livemap.snapshot() if livemap else None})
         if path.startswith("/api/view/"):
             kind = path.rsplit("/", 1)[-1].removesuffix(".jpg")
             if kind not in ("visual", "thermal", "overlay", "depth"):

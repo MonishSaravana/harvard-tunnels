@@ -309,7 +309,7 @@ function applyLayout() {
   for (const cell of document.querySelectorAll('.cell')) {
     cell.hidden = !shown.includes(cell.dataset.view);
   }
-  for (const button of document.querySelectorAll('.chip')) {
+  for (const button of document.querySelectorAll('.chip-btn')) {
     button.classList.toggle('on', button.dataset.layout === layout);
   }
   $('single-pick').hidden = layout !== 'one';
@@ -333,12 +333,14 @@ function drawViews(state) {
 /* ---------- the point cloud ---------- */
 
 let cloudBusy = false;
+let lastMapNote = '';
 
 async function drawCloud() {
   if (cloudBusy) return;
   cloudBusy = true;
   try {
-    const { points, route } = await api('/api/cloud');
+    const { points, route, map } = await api('/api/cloud');
+    lastMapNote = (map && map.note) || '';
     paintCloud(points || [], route || []);
   } catch (error) {
     /* Nothing to draw; the state poll reports a console that has stopped. */
@@ -353,9 +355,16 @@ function paintCloud(points, route) {
   const { width, height } = canvas;
   context.fillStyle = '#070808';
   context.fillRect(0, 0, width, height);
-  $('cloud-count').textContent = points.length
-    ? `${points.length.toLocaleString()} points, thinned`
-    : 'the walk so far';
+  // What the caption says is the map's own account of itself: how much it has,
+  // and whether it is behind. A room drawn from a backlog is a room that
+  // stopped being current, and saying so is the whole point of the worker.
+  const behind = lastMapNote;
+  $('cloud-count').textContent = behind
+    ? behind
+    : points.length
+      ? `${points.length.toLocaleString()} points, thinned`
+      : 'the walk so far';
+  $('cloud-count').classList.toggle('behind', Boolean(behind));
   if (!points.length) {
     context.fillStyle = '#848d92';
     context.font = '20px system-ui, sans-serif';
@@ -629,7 +638,10 @@ document.addEventListener('keydown', (event) => {
 
 $('stop-top').addEventListener('click', () => $('stop').click());
 
-for (const button of document.querySelectorAll('.chip')) {
+// `.chip-btn`, not `.chip`: the port renamed these buttons and `.chip` now
+// means the rail's status pills, which have no data-layout. Binding the old
+// selector left All four / One large doing nothing, silently.
+for (const button of document.querySelectorAll('.chip-btn[data-layout]')) {
   button.addEventListener('click', () => {
     layout = button.dataset.layout;
     applyLayout();

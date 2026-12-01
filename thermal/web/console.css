@@ -395,3 +395,7 @@ body.running .mapwrap .tip { display: none; }
 @media (max-height: 860px) {
   #map { max-height: 15vh; }
 }
+
+/* A map that is behind says so where its own count would be, so the sentence
+   is attached to the picture it is about rather than to a status area. */
+#cloud-count.behind { color: var(--target); }
