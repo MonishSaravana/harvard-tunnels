@@ -447,6 +447,26 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(offenders, [],
                          "a document claims the whole project cannot move the robot")
 
+    def test_no_document_says_closing_the_window_only_stops_recording(self):
+        """True of the recording windows; false of the driving one, which is the E-stop.
+
+        The README said it flatly even after driving landed, in the same
+        paragraph that correctly described `drive/`. The dangerous reading is
+        an operator deciding a window is safe to close.
+        """
+        import pathlib
+        for path in (list(pathlib.Path("docs").glob("*.md"))
+                     + [pathlib.Path("README.md")]):
+            if not path.exists():
+                continue
+            text = path.read_text()
+            for phrase in ("Closing the launcher window stops the recording and nothing else",
+                           "Closing it, or closing the terminal window"):
+                if phrase in text:
+                    self.assertIn("driv", text.lower(),
+                                  f"{path} says closing a window is harmless without "
+                                  f"excepting the driving window")
+
 
 class SeparationTests(unittest.TestCase):
     """The recording half must stay unable to reach this one."""
