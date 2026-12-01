@@ -431,16 +431,11 @@ class LauncherTests(unittest.TestCase):
         the application never sends it anywhere. Anything that says the
         application reads only must now say which half.
         """
-        import pathlib
         blanket = re.compile(
             r"(this |the )?application (reads only|never commands|never sends)",
             re.I)
         offenders = []
-        for path in (list(pathlib.Path("docs").glob("*.md"))
-                     + [pathlib.Path("AGENTS.md"), pathlib.Path("README.md"),
-                        pathlib.Path("Start Thermal Inspection.command")]):
-            if not path.exists():
-                continue
+        for path in self.prose_files():
             for number, line in enumerate(path.read_text().splitlines(), 1):
                 if blanket.search(line) and "recording half" not in line:
                     offenders.append(f"{path}:{number}: {line.strip()[:70]}")
@@ -477,6 +472,7 @@ class LauncherTests(unittest.TestCase):
         import pathlib
         candidates = (list(pathlib.Path("docs").glob("*.md"))
                       + [pathlib.Path("README.md"),
+                         pathlib.Path("AGENTS.md"),
                          pathlib.Path("Start Thermal Inspection.command")])
         return [path for path in candidates if path.exists()]
 
