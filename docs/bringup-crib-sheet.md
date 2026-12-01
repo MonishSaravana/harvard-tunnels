@@ -68,9 +68,9 @@ The tablet keeps the E-stop. The page cannot do a repeat visit: choice 3 is a
 terminal run, not a page one.
 
 Walk the robot slowly while it captures, or leave it standing and pan the
-camera from the tablet. Either works. The camera sees a 32 degree cone, so it
-sees what it is pointed at and nothing to the sides; tilt it up from the tablet
-if you want the ceiling.
+camera from the tablet. Either works. The thermal camera sees a 69 degree cone
+across, wider than it looks: in a 2.2 m corridor it takes in both walls from
+about 1.6 m out. Tilt it up from the tablet if you want the ceiling.
 
 ## What the lines mean
 
