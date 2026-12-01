@@ -36,7 +36,7 @@
   --canvas: #0a0c10;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --radius: 9px;
+  --radius: 2px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; }
@@ -78,7 +78,7 @@ button { cursor: pointer; }
   text-transform: uppercase;
 }
 .brand .glyph {
-  width: 22px; height: 22px; border-radius: 6px;
+  width: 22px; height: 22px; border-radius: 2px;
   background: linear-gradient(145deg, #7b4bd8, #f5b73d);
   display: grid; place-items: center; flex: none;
 }
@@ -88,13 +88,13 @@ button { cursor: pointer; }
 .railnote { color: var(--subtle); font-size: 11.5px; max-width: 52ch; }
 .iconbtn {
   background: var(--raise); border: 1px solid var(--line-2); color: var(--muted);
-  border-radius: 6px; width: 26px; height: 26px; line-height: 1; font-size: 14px;
+  border-radius: 2px; width: 26px; height: 26px; line-height: 1; font-size: 14px;
 }
 .iconbtn:hover { color: var(--text); border-color: var(--accent); }
 
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 22px; padding: 0 9px; border-radius: 5px;
+  height: 22px; padding: 0 9px; border-radius: 2px;
   background: var(--raise); border: 1px solid var(--line-2);
   font-family: var(--mono); font-size: 11px;
 }
@@ -135,7 +135,7 @@ main {
 .pbody { padding: 2px 12px 12px; min-height: 0; }
 .tab {
   display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
-  border-radius: 6px; background: var(--raise); border: 1px solid var(--line-2);
+  border-radius: 2px; background: var(--raise); border: 1px solid var(--line-2);
   font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
   text-transform: uppercase; white-space: nowrap; color: var(--text);
 }
@@ -144,7 +144,7 @@ main {
 .tab.ghost.on { background: var(--accent-dim); border-color: rgba(53,208,127,.4); color: var(--accent); }
 .tab[hidden] { display: none; }
 .tab .count { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
-.pmenu { margin-left: auto; color: var(--subtle); background: none; border: 0; padding: 2px 5px; border-radius: 4px; }
+.pmenu { margin-left: auto; color: var(--subtle); background: none; border: 0; padding: 2px 5px; border-radius: 2px; }
 .pmenu:hover { color: var(--text); background: var(--raise); }
 
 /* ---------- the run panel ---------- */
@@ -153,7 +153,7 @@ main {
 .sumline .muted { color: var(--subtle); font-size: 12px; }
 .go { display: flex; gap: 8px; }
 button.primary, button.danger, button.ghostbtn {
-  border: 1px solid var(--line-2); border-radius: 6px; padding: 9px 16px;
+  border: 1px solid var(--line-2); border-radius: 2px; padding: 9px 16px;
   font-weight: 600; background: var(--raise);
 }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -167,7 +167,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .estop {
   margin: 11px 0 0; padding: 9px 11px;
   border: 1px solid var(--line-2); border-left: 3px solid var(--target);
-  border-radius: 6px; background: var(--panel-2);
+  border-radius: 2px; background: var(--panel-2);
   color: var(--muted); font-size: 11.5px;
 }
 .estop b { color: var(--text); }
@@ -178,7 +178,7 @@ button:disabled { opacity: 0.45; cursor: default; }
    without looking away from it. */
 .key {
   display: flex; align-items: center; justify-content: center; padding: 7px 0;
-  border: 1px solid var(--line-2); border-radius: 6px; background: var(--raise);
+  border: 1px solid var(--line-2); border-radius: 2px; background: var(--raise);
   color: var(--subtle); font: 600 12px/1 var(--mono);
 }
 .key.held { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -190,7 +190,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* ---------- telemetry ---------- */
 .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.num { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; }
+.num { background: var(--panel-2); border: 1px solid var(--line); border-radius: 2px; padding: 9px 10px; }
 .num .n { font: 600 18px/1.15 var(--mono); }
 .num .k { color: var(--subtle); font-size: 10.5px; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.04em; }
 .num.warn { border-color: var(--stop); }
@@ -205,7 +205,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .dock { flex: 1 1 62%; min-height: 0; }
 .dockopts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .chip-btn {
-  background: var(--raise); border: 1px solid var(--line-2); border-radius: 6px;
+  background: var(--raise); border: 1px solid var(--line-2); border-radius: 2px;
   padding: 4px 10px; color: var(--muted); font-size: 11px;
 }
 .chip-btn:hover { background: var(--panel-2); color: var(--text); }
@@ -232,7 +232,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .cell[hidden] { display: none; }
 .shot {
   position: relative; width: 100%; flex: 1; min-height: 0;
-  background: var(--canvas); border: 1px solid var(--line); border-radius: 6px;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 2px;
   overflow: hidden;
 }
 .shot img, .shot canvas {
@@ -280,7 +280,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 
 #files { list-style: none; margin: 0; padding: 0; }
-#files li { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+#files li { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; flex-wrap: wrap; }
 #files li:last-child { border-bottom: 0; }
 /* Load-bearing: without these the filename runs into its note. */
 #files .fname { font: 11.5px/1.5 var(--mono); color: var(--text); flex: none; width: 150px; }
@@ -290,7 +290,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #map {
   width: 100%; height: auto; max-height: 22vh;
   background: var(--canvas); border: 1px solid var(--line);
-  border-radius: 6px; display: block;
+  border-radius: 2px; display: block;
 }
 
 /* ---------- the setup sheet ---------- */
@@ -302,7 +302,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   max-height: calc(100vh - 48px);
   display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line-2);
-  border-radius: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  border-radius: 3px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
 }
 .sheet[hidden], .sheet-backdrop[hidden] { display: none; }
 .sheet-head {
@@ -339,7 +339,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stack > p { grid-area: 1 / 1; margin: 7px 0 0; }
 .stack > p:not(.on) { visibility: hidden; }
 
-.toggle { display: flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.toggle { display: flex; border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
 .toggle button {
   flex: 1; background: var(--raise); border: 0; border-right: 1px solid var(--line-2);
   padding: 8px 10px; color: var(--muted); white-space: nowrap;
@@ -350,7 +350,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 input, select {
   background: var(--canvas); border: 1px solid var(--line-2);
-  border-radius: 6px; padding: 7px 9px; width: 100%; min-width: 0;
+  border-radius: 2px; padding: 7px 9px; width: 100%; min-width: 0;
 }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -394,4 +394,18 @@ body.running .mapwrap .tip { display: none; }
 }
 @media (max-height: 860px) {
   #map { max-height: 15vh; }
+}
+
+
+/* A still the run wrote, shown where it used to be only named. */
+.fshot {
+  flex-basis: 100%;
+  margin-top: .4rem;
+  border: 1px solid var(--line);
+  background: #0b0e10;
+}
+.fshot img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
