@@ -1,12 +1,16 @@
 #!/bin/zsh
 # Start a thermal tunnel inspection run.
 #
-# THIS WINDOW IS NOT AN E-STOP. The SCOPE console, a separate project, has a
-# launcher that doubles as the class E-stop because it commands motion. This
-# application does not: it takes
-# no lease, owns no E-stop and never sends the robot anywhere. You drive with the
-# tablet, and the tablet keeps the E-stop. Closing this window stops the
-# recording and nothing else.
+# Which of these two paragraphs applies depends on the choice made below, and
+# getting that wrong at the robot is the mistake this file exists to prevent.
+#
+# CHOICES 1 TO 5 READ ONLY. They take no lease, own no E-stop and never send the
+# robot anywhere. You drive with the tablet, the tablet keeps the E-stop, and
+# THIS WINDOW IS NOT AN E-STOP: closing it stops the recording and nothing else.
+#
+# CHOICE 6 DRIVES. It takes a lease and commands motion, so that window IS the
+# class E-stop: it runs the SDK's estop_nogui.py and holds the E-stop for as long
+# as it is open. Quitting it stops the robot and closes the page.
 #
 # Quitting (q or Ctrl-C) finishes the recording and writes the report.
 set -u
@@ -37,7 +41,8 @@ fi
 
 # 2. What to run. Everything stays on this machine; nothing is fetched or uploaded.
 echo
-echo "Thermal, reading only. No lease, no E-stop, no movement commands."
+echo "Thermal inspection. Choices 1 to 5 read only: no lease, no E-stop, no"
+echo "movement commands. Choice 6 drives, and says so where it is offered."
 echo "  Power on and stand the robot from the tablet. You drive; this watches."
 echo "  Ctrl-C finishes the recording and writes everything it has."
 echo "  It stops itself if the payload or the robot gets too hot."
@@ -57,7 +62,7 @@ echo "                    same pictures a real run writes, so you can see the ou
 echo "                    before you need it."
 echo "  5  Open the page  a browser console on this laptop: the same choices as"
 echo "                    buttons, the knobs with a note on each, and the numbers"
-echo "                    worth watching while it runs. It reads only, like this."
+echo "                    worth watching while it runs. It reads only."
 echo "  6  Drive and record  the same page, plus W A S D driving from this laptop."
 echo "                    THIS ONE MOVES THE ROBOT. This window becomes the class"
 echo "                    E-stop and must stay open: space stops, r releases, q"

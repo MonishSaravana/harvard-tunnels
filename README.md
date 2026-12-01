@@ -114,9 +114,10 @@ Driving lives apart from it, in `drive/`. That package does take a lease and doe
 motion, and it refuses to drive at all unless the class E-stop — the SDK's own `estop_nogui.py`,
 running in its own window — is live.
 
-**No button on any page is an E-stop.** "End the run" stops capturing and writes the report.
-Closing the launcher window stops the recording and nothing else. The physical stop is the
-tablet, or the E-stop window. A run also stops itself if the payload or the robot gets too hot,
+**No button on any page is an E-stop.** "End recording" stops capturing and writes the report.
+Closing a recording launcher window stops the recording and nothing else — but closing the
+*driving* window stops the robot, because that window is the E-stop. The physical stop is the
+tablet, or that window. A run also stops itself if the payload or the robot gets too hot,
 and if it stops being able to read those temperatures at all, since an unanswered reading is not
 a safe one.
 
