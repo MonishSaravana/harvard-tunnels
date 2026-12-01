@@ -31,19 +31,43 @@
 
 ## Safety
 
-- The recording half reads only: `thermal/` takes no lease, claims no E-stop and sends no movement
-  command. `test_no_module_imports_a_command_lease_or_estop_service` in `tests/test_thermal_live.py`
+- The recording half never moves the robot: `thermal/` takes no lease and sends no movement
+  command. `test_no_module_imports_a_command_or_lease_service` in `tests/test_thermal_live.py`
   walks every import in `thermal/` and fails if any of them could move the robot, and a test in
-  `tests/test_drive.py` fails if anything in `thermal/` imports `drive`, which would reach all three
+  `tests/test_drive.py` fails if anything in `thermal/` imports `drive`, which would reach them
   at one remove. Keep both and do not weaken them.
+- `thermal/` may claim an E-stop, and claims none until the operator asks for one. This rule used
+  to forbid it outright, written when the tablet was assumed present and the only way to stop Spot
+  from the laptop was a second terminal running `estop_nogui.py`. Without a tablet that left the
+  operator watching a page that could not stop the robot. An E-stop endpoint can only ever stop
+  Spot and never move it, which is the whole reason this is allowed where a lease is not. The
+  import guard narrowed to match rather than being switched off: `estop` came off the forbidden
+  list, and `test_only_the_stopping_half_of_the_estop_api_is_imported` allowlists the names
+  (`EstopClient`, `EstopEndpoint`, `EstopKeepAlive`, `estop_pb2`) so nothing else arrives under the
+  same banner. Widen that allowlist only on purpose.
+- Registering an E-stop must never displace one already held. `force_simple_setup` in the SDK
+  replaces the whole configuration with a single endpoint and would silently deregister the
+  `estop_nogui.py` window; `thermal/estop_hold.py` appends instead, reads the robot's status back,
+  and refuses — restoring what it found — if anything registered before has gone. Two E-stops that
+  are really one is invisible from the page, so that refusal stays.
+- Say what holding an E-stop costs, wherever it is offered. Cutting motor power drops a standing
+  robot, so once the console holds an endpoint, closing the page or losing the laptop puts Spot on
+  the floor after the timeout. That is the fail-safe working as intended and it is also a new way
+  to fell the robot by closing a browser tab. The page, the launcher and the docs all say so, and
+  none of them may stop saying it.
 - The driving half commands the robot and is held to the behaviour it was ported with: nothing
   moves until a fresh reading says Spot is standing still, every command expires at the robot
   after 0.35 s, and velocity goes to zero on key release, on disarm, when the page stops
   reporting, on any failure and on shutdown. `drive/` requires the class E-stop and never claims
   or releases it.
 - The class E-stop belongs to the launcher window that runs the SDK's own `estop_nogui.py`, which
-  only the driving choice starts. Every other launcher window is not an E-stop, the browser page
-  is never an E-stop, and no document or label may suggest otherwise.
+  only the driving choice starts. Every other launcher window is not an E-stop. The browser page
+  is not one either until the operator asks it to hold an endpoint, and the rule that outlived the
+  change is the one underneath: no document, label or control may claim a stopping power it does
+  not have. A control that offers to stop the robot without being wired to something that can is
+  the worst object that can appear on that page, which is why
+  `tests/test_thermal_console.py` scans every button, exempts three ids by id rather than by
+  label, and separately asserts those controls exist and really call their routes.
 - Preserve the heat abort. The payload is rated lower than the robot, so the run stops when the
   payload or robot temperatures pass the limit, and also when those readings stop arriving: an
   unanswered reading is not a safe one.

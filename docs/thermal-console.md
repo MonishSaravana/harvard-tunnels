@@ -154,11 +154,13 @@ None of that has run against a Spot. The coexistence refusal is covered by a
 stub in `tests/test_thermal_estop.py`, and that test is the honest account of
 what is proven and what is not.
 
-### What is still forbidden
+### What is still forbidden in `thermal/`
 
-Holding an E-stop is not a lease. The console takes no lease and sends no
-movement command, so it cannot move the robot, only stop it — which is why this
-is the one piece of robot authority the package is allowed. The import walk in
+Holding an E-stop is not a lease. The recording half, `thermal/`, takes no lease
+and sends no movement command, so it cannot move the robot, only stop it — which
+is why this is the one piece of robot authority the package is allowed. Said
+about `thermal/` and not about the project: `drive/` moves the robot, which is
+the whole reason that distinction is worth a guard. The import walk in
 `tests/test_thermal_live.py` still fails on a lease or a command client, and a
 second test allowlists which E-stop names may be imported so that nothing else
 arrives under the same banner.
