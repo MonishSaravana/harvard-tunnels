@@ -12,7 +12,8 @@
 # class E-stop: it runs the SDK's estop_nogui.py and holds the E-stop for as long
 # as it is open. Quitting it stops the robot and closes the page.
 #
-# Quitting (q or Ctrl-C) finishes the recording and writes the report.
+# For choices 1 to 5, quitting (q or Ctrl-C) finishes the recording and writes
+# the report. For choice 6 it does that and stops the robot, as above.
 set -u
 setopt no_bg_nice
 
