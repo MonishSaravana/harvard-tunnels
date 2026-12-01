@@ -275,6 +275,25 @@ function drawMap(state) {
  * URL per frame. */
 const objectUrls = new Map();
 
+/* The same fetch-with-token-and-blob path as the live views, for the stills a
+ * finished run wrote. These are fetched once each, not per frame, so there is
+ * no URL to revoke on a timer. */
+async function loadOutput(name, element) {
+  try {
+    const response = await fetch(`/api/output/${encodeURIComponent(name)}`, {
+      headers: { 'X-Thermal-Token': TOKEN },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      element.hidden = true;
+      return;
+    }
+    element.src = URL.createObjectURL(await response.blob());
+  } catch (error) {
+    element.hidden = true;
+  }
+}
+
 async function loadView(kind, element) {
   try {
     const response = await fetch(`/api/view/${kind}.jpg`, {
@@ -449,6 +468,17 @@ function drawResult(state) {
     what.className = 'fwhat';
     what.textContent = FILE_NOTES[name] || '';
     item.append(label, what);
+    // A picture named and not shown is a picture nobody looks at. The 3D map
+    // is written on every run and was reachable only by going to find the file.
+    if (name.endsWith('.png')) {
+      const figure = document.createElement('div');
+      figure.className = 'fshot';
+      const image = document.createElement('img');
+      image.alt = FILE_NOTES[name] || name;
+      figure.append(image);
+      item.append(figure);
+      loadOutput(name, image);
+    }
     list.append(item);
   }
   $('rerun-note').textContent = files['inspection.rrd']

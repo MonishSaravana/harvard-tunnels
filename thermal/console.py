@@ -658,6 +658,22 @@ class Handler(BaseHTTPRequestHandler):
             if data is None:
                 return self._json(404, {"error": "This frame carries no visual image"})
             return self._send(200, "image/jpeg", data)
+        if path.startswith("/api/output/"):
+            # The page listed what a finished run wrote and stopped there,
+            # naming map-3d.png and leaving the reader to go and find it. The
+            # name must be one the run itself recorded, so nothing served here
+            # is built from what was asked for and there is no path to walk.
+            name = path.rsplit("/", 1)[-1]
+            with self.console.state.lock:
+                result = self.console.state.result
+            recorded = ((result or {}).get("files") or {}).get(name)
+            if recorded is None or not name.endswith(".png"):
+                return self._json(404, {"error": "Not found"})
+            try:
+                data = Path(recorded).read_bytes()
+            except OSError as exc:
+                return self._json(404, {"error": f"{type(exc).__name__}: {exc}"})
+            return self._send(200, "image/png", data)
         return self._json(404, {"error": "Not found"})
 
     def do_POST(self):
