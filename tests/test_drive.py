@@ -455,10 +455,7 @@ class LauncherTests(unittest.TestCase):
         an operator deciding a window is safe to close.
         """
         import pathlib
-        for path in (list(pathlib.Path("docs").glob("*.md"))
-                     + [pathlib.Path("README.md")]):
-            if not path.exists():
-                continue
+        for path in self.prose_files():
             text = path.read_text()
             for phrase in ("Closing the launcher window stops the recording and nothing else",
                            "Closing it, or closing the terminal window"):
@@ -466,6 +463,34 @@ class LauncherTests(unittest.TestCase):
                     self.assertIn("driv", text.lower(),
                                   f"{path} says closing a window is harmless without "
                                   f"excepting the driving window")
+
+    @staticmethod
+    def prose_files():
+        """Everything an operator reads, including the file they double-click.
+
+        This scanned only docs/ and the README when it was written, because the
+        offence that prompted it was in the README. The worse one was in the
+        launcher, which is the file someone reads standing at the robot, and it
+        was not covered. A guard over the prose that skips the most-read prose
+        is the same mistake one level up.
+        """
+        import pathlib
+        candidates = (list(pathlib.Path("docs").glob("*.md"))
+                      + [pathlib.Path("README.md"),
+                         pathlib.Path("Start Thermal Inspection.command")])
+        return [path for path in candidates if path.exists()]
+
+    def test_no_document_says_quitting_only_writes_the_report(self):
+        """Quitting the driving window stops the robot as well, and that is the half
+        a skimmer needs. An unscoped sentence about quitting sat three lines under
+        the paragraph that said so, describing only the smaller half."""
+        for path in self.prose_files():
+            text = path.read_text()
+            for line in text.splitlines():
+                stripped = line.lstrip("# ").strip()
+                if stripped.startswith("Quitting") and "finishes the recording" in stripped:
+                    self.fail(f"{path} describes quitting without saying which choice: "
+                              f"{stripped!r}")
 
 
 class SeparationTests(unittest.TestCase):
