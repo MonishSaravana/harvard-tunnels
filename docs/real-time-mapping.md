@@ -68,6 +68,32 @@ This is the same principle as the rest of the console. The thing that must be
 right is the record; the thing on screen has to be honest about how right it
 is.
 
+## What an eighty-frame walk actually did
+
+The figures above come from a thirty-six frame run. The open question was what
+happens on a longer one, when the point count climbs. Measured on eighty:
+
+| captures | integrated | behind | dropped | points |
+| --- | --- | --- | --- | --- |
+| 3 | 3 | 0 | 0 | 4,727 |
+| 18 | 18 | 0 | 0 | 7,791 |
+| 44 | 44 | 0 | 0 | 8,773 |
+| 80 | 80 | 0 | 0 | 8,904 |
+
+It kept up the whole way — never more than one frame behind, nothing dropped,
+and it finished level.
+
+**The point count plateaus.** It climbs steeply over the first twenty frames
+and then flattens, because the map is voxels rather than accumulated samples:
+walking back through space already seen adds nothing. That is why the per-frame
+cost plateaus too, and it means a long walk is cheaper than the early frames
+suggest rather than more expensive. The worry that prompted this measurement —
+that a long run would slowly bury the worker — does not happen, at least in a
+room-sized space.
+
+A tunnel is bigger and will plateau higher. The shape of the curve is the part
+that carries over; the height of it is not.
+
 ## What was not measured
 
 - The payload's real capture cycle, which decides whether any of this is

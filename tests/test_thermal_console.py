@@ -233,6 +233,43 @@ class HiddenStaysHiddenTests(unittest.TestCase):
                 found.update(match.group(1).split())
         return found
 
+    def hidden_ids(self):
+        """Ids on elements the markup ships with `hidden`."""
+        import re
+        found = []
+        for tag in re.findall(r"<[a-z]+[^>]*(?<![-\w])hidden(?![-\w=])[^>]*>", self.page):
+            match = re.search(r'id="([^"]+)"', tag)
+            if match:
+                found.append(match.group(1))
+        return found
+
+    def test_every_hidden_id_survives_its_own_display_rule(self):
+        """The class check was not enough: `#map` set display by id.
+
+        An id selector beats a class one, so `.panel[hidden] { display: none }`
+        does not save an element whose id sets display. That is how the plan
+        canvas kept drawing underneath the point cloud with `hidden` set — the
+        same trap one specificity level up, found an hour after it was written
+        down.
+        """
+        import re
+        offenders = []
+        for name in self.hidden_ids():
+            # A hyphen is an identifier character, so `#drive` must not be
+            # matched by a rule for `#drive-state`.
+            gives_display = re.search(
+                r"#%s(?![-\w])[^{}]*\{[^{}]*display\s*:" % re.escape(name), self.css)
+            if not gives_display:
+                continue
+            override = re.search(
+                r"#%s\[hidden\][^{}]*\{[^{}]*display\s*:\s*none" % re.escape(name),
+                self.css)
+            if not override:
+                offenders.append(name)
+        self.assertEqual(
+            offenders, [],
+            "an id sets display and would render while the element is hidden")
+
     def test_every_hidden_class_survives_its_own_display_rule(self):
         import re
         offenders = []
