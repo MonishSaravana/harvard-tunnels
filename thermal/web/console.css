@@ -45,7 +45,11 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; }
 body {
-  background: var(--bg);
+  /* Not flat: the ground lifts very slightly towards the top left, which is
+     enough to stop a screen this dark reading as a void behind the panels. */
+  background: var(--bg)
+    radial-gradient(1200px 700px at 12% -8%, rgba(123, 75, 216, 0.10), transparent 70%)
+    fixed;
   color: var(--text);
   font: 13px/1.45 var(--font);
   font-variant-numeric: tabular-nums;
@@ -114,17 +118,29 @@ button { cursor: pointer; }
 .dot.bad { background: var(--stop); }
 
 /* ---------- layout ---------- */
+/* Three columns: what you are doing, what the robot sees, and what was found.
+   The map moved out of the first column and into the third, beside the list,
+   because the two are one question — a row picked in the list is a mark on the
+   map — and because in a 340px column the plan view was 300px of mostly
+   nothing. */
 main {
   display: grid;
-  grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr) minmax(270px, 360px);
   gap: 10px;
   padding: 10px 12px;
   flex: 1;
   min-height: 0;
 }
 .col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.col.side { overflow-y: auto; overflow-x: hidden; }
+.col.side, .col.find { overflow-y: auto; overflow-x: hidden; }
 .col.main { overflow: hidden; }
+
+/* Three columns hold all the way down to the stacking breakpoint below. The
+   first attempt put the third column under the first between 1000 and 1280px,
+   and the row it got was sized `auto` against a side column 642px tall: the
+   findings panel was dealt 43px and hid the other 363. Narrowing all three
+   columns instead keeps every panel whole, and the camera dock — the only one
+   that really wants the width — still has 440px at 1024. */
 
 /* ---------- panel cards ---------- */
 /* Before the background: a panel the script hid must stay hidden. `display`
@@ -152,9 +168,13 @@ main {
 .phead {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 10px; flex: none; flex-wrap: wrap;
+  /* A rule and a thin highlight, so a header reads as one. Without them the
+     panels were undifferentiated blocks of the same colour. */
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0));
 }
 .phead .muted { color: var(--subtle); font-size: 11.5px; }
-.pbody { padding: 2px 12px 12px; min-height: 0; }
+.pbody { padding: 10px 12px 12px; min-height: 0; }
 .tab {
   display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
   border-radius: 2px; background: var(--raise); border: 1px solid var(--line-2);
@@ -193,6 +213,32 @@ button:disabled { opacity: 0.45; cursor: default; }
   color: var(--muted); font-size: 11.5px;
 }
 .estop b { color: var(--text); }
+.estop p { margin: 0; }
+.estop .row { margin-top: 8px; }
+.estop .tip.bad { color: var(--error); }
+/* The card changes edge with the state, because the three states mean very
+   different things to somebody glancing at it: nothing held, holding, cut. */
+#estop-card.held { border-left-color: var(--accent); }
+#estop-card.cut { border-left-color: var(--stop); }
+
+/* ---------- the E-stop, in the rail ---------- */
+.estopchip .dot.good { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.estopchip.held { border-color: var(--accent); color: var(--text); }
+.estopchip.cut { border-color: var(--stop); color: var(--error); }
+/* Deliberately the loudest control on the page, and deliberately not a .panel,
+   so no layout rule can hide it the way .panel once hid the drive card. */
+.estopbtn {
+  padding: 7px 18px; border: 1px solid var(--stop);
+  background: var(--stop); color: #fff;
+  font: 700 12px/1 var(--font); letter-spacing: .08em;
+  border-radius: var(--radius); cursor: pointer;
+}
+.estopbtn:hover { background: var(--stop-hover); border-color: var(--stop-hover); }
+.estopbtn[hidden] { display: none; }
+.estopbtn.allow {
+  background: transparent; color: var(--target); border-color: var(--target);
+}
+.estopbtn.allow:hover { background: rgba(245, 165, 36, .14); }
 
 /* ---------- driving ---------- */
 .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
@@ -269,7 +315,21 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 /* Load-bearing: without it the placeholder paints over every live frame. */
 .shot.filled .empty { display: none; }
-.cell figcaption { font-size: 11px; margin-top: 5px; color: var(--muted); }
+/* The label sits on the picture rather than under it. Four captions under four
+   cells spent 68px of a 900px screen on text that is legible over a scrim, and
+   the picture is the thing worth the space. */
+.cell { position: relative; }
+.cell figcaption {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 1;
+  margin: 0; padding: 5px 9px 12px;
+  font-size: 10.5px; color: var(--muted);
+  background: linear-gradient(180deg, rgba(8, 6, 15, 0.92), rgba(8, 6, 15, 0));
+  pointer-events: none;
+  /* One line. Wrapped to three in a narrow cell it covered the top third of
+     the picture it was labelling; the name is the part that has to survive,
+     and the note after it reappears when the cell is enlarged. */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .cell figcaption b { color: var(--text); font-weight: 600; letter-spacing: 0.08em; }
 
 /* ---------- the record ---------- */
@@ -310,7 +370,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* ---------- the map ---------- */
 #map, #cloud {
-  width: 100%; height: auto; max-height: 22vh;
+  width: 100%; height: auto; max-height: 32vh;
   background: var(--canvas); border: 1px solid var(--line);
   border-radius: 2px; display: block;
 }
@@ -408,7 +468,9 @@ body.running .mapwrap .tip { display: none; }
 @media (max-width: 1000px), (max-height: 620px) {
   body { height: auto; overflow: auto; }
   main { grid-template-columns: minmax(0, 1fr); }
-  .col.side, .col.main { overflow: visible; }
+  .col.side, .col.main, .col.find { overflow: visible; }
+  .findbody { overflow: visible; }
+  #map, #cloud, #hist { max-height: none; }
   .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
   .cell.lead { grid-row: auto; grid-column: 1 / 3; }
   .shot { aspect-ratio: 4 / 3; flex: none; }
@@ -419,8 +481,104 @@ body.running .mapwrap .tip { display: none; }
   .numbers { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-height: 860px) {
-  #map { max-height: 15vh; }
+  #map, #cloud { max-height: 24vh; }
 }
+
+/* ---------- the hidden guard, for everything added below ---------- */
+/* Same trap as `.panel` and `#map`: a class or id that sets `display` beats
+   the user agent's `[hidden]` rule, and `element.hidden === true` is then not
+   evidence that anything is invisible. Every new class here that sets display
+   is listed, and the suite checks the list rather than trusting it. */
+.gauges[hidden], .probe[hidden], .crosshair[hidden], .scale[hidden] { display: none; }
+
+.spread { flex: none; }
+.spread .pbody { padding: 8px 12px 10px; }
+#hist {
+  width: 100%; height: 86px; display: block;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 2px;
+}
+@media (max-height: 860px) { #hist { height: 66px; } }
+
+/* ---------- the heat ceilings ---------- */
+.gauges { display: grid; gap: 7px; margin-top: 11px; }
+.gauge .grow { display: flex; justify-content: space-between; align-items: baseline; }
+.gauge .gname { color: var(--subtle); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; }
+.gauge .gval { font: 600 11.5px/1 var(--mono); color: var(--muted); }
+.gtrack { height: 4px; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.gfill { height: 100%; width: 0; background: var(--accent); transition: width .3s ease, background .3s ease; }
+.gauge.near .gfill { background: var(--target); }
+.gauge.near .gval { color: var(--target); }
+.gauge.over .gfill { background: var(--stop); }
+.gauge.over .gval { color: var(--error); }
+
+/* ---------- the reading under the pointer ---------- */
+.probe-host { cursor: crosshair; }
+.crosshair { position: absolute; inset: 0; pointer-events: none; }
+.crosshair i { position: absolute; background: rgba(255, 255, 255, 0.55); }
+.crosshair .ch-v { top: 0; bottom: 0; width: 1px; }
+.crosshair .ch-h { left: 0; right: 0; height: 1px; }
+/* Two lines, not one row: in the small thermal cell a single line ran past the
+   edge and `overflow: hidden` on the picture cut the reading in half. */
+.probe {
+  position: absolute; left: 7px; bottom: 7px; pointer-events: none;
+  display: flex; flex-direction: column; gap: 1px;
+  max-width: calc(100% - 14px);
+  padding: 4px 8px; border-radius: 2px;
+  background: rgba(8, 6, 15, 0.9); border: 1px solid var(--line-2);
+  font-family: var(--mono);
+}
+.probe b { font-size: 13px; font-weight: 600; color: var(--target); line-height: 1.2; }
+.probe .probe-abs { color: var(--subtle); font-size: 10px; line-height: 1.3; }
+
+/* ---------- the ramp the picture is painted with ---------- */
+.scale { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.scale .sramp {
+  flex: 1; height: 7px; border: 1px solid var(--line); border-radius: 2px;
+  /* Inferno, the map `thermal/viewer.py:false_colour` paints with. Stops are
+     taken from that ramp so the legend and the picture agree. */
+  background: linear-gradient(to right, #000004, #1b0c41 12%, #4a0c6b 25%,
+    #781c6d 37%, #a52c60 50%, #cf4446 62%, #ed6925 73%, #fb9b06 83%,
+    #f7d13d 92%, #fcffa4);
+}
+.scale .slow, .scale .shigh { font: 10.5px/1 var(--mono); color: var(--subtle); flex: none; }
+
+/* ---------- what was found ---------- */
+.findings { flex: 1 1 auto; min-height: 0; }
+.findbody { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 4px; }
+.findnote { margin: 0; padding: 8px 12px 11px; border-top: 1px solid var(--line); flex: none; }
+#find-count { color: var(--subtle); font-size: 11.5px; font-family: var(--mono); }
+#findlist { list-style: none; margin: 0; padding: 0; }
+#findlist li.none { color: var(--subtle); font-size: 12px; padding: 4px 0 10px; line-height: 1.5; }
+.frow {
+  display: grid; grid-template-columns: 22px 1fr; gap: 9px;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.frow:last-child { border-bottom: 0; }
+.frow:hover { background: var(--panel-2); }
+.frow.picked { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--target); }
+/* The number, over the colour its difference has on the ramp above. Reading
+   the list as temperature at a glance is the whole reason it is coloured. */
+.fnum {
+  width: 22px; height: 22px; border-radius: 2px;
+  display: grid; place-items: center;
+  font: 600 10.5px/1 var(--mono); color: #140b02;
+}
+.frow.aside .fnum { color: var(--subtle); background: transparent !important; border: 1px solid var(--line-2); }
+.fdelta { font-size: 12.5px; }
+.fdelta b { font: 600 14px/1.2 var(--mono); color: var(--text); }
+.fwhere { color: var(--muted); font-size: 11.5px; margin-top: 3px; line-height: 1.45; }
+.fstats { display: flex; flex-wrap: wrap; gap: 4px 11px; margin-top: 4px; }
+.fstats span { color: var(--subtle); font-size: 10.5px; font-family: var(--mono); }
+.faside { color: var(--target); font-size: 11px; margin-top: 4px; line-height: 1.4; }
+.frow.aside { opacity: 0.72; }
+
+/* ---------- diagnostics ---------- */
+#diag { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: baseline; }
+#diag dt { color: var(--subtle); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+#diag dd { margin: 0; font: 11.5px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+#diag dd.weak { color: var(--subtle); font-family: var(--font); font-size: 12px; }
+#diag .sub { grid-column: 1 / 3; color: var(--subtle); font-size: 11px; line-height: 1.45; margin: 2px 0 8px; }
 
 /* A map that is behind says so where its own count would be, so the sentence
    is attached to the picture it is about rather than to a status area. */

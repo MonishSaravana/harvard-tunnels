@@ -15,15 +15,17 @@
   <span class="chip" id="bar-state"><span class="dot" id="dot"></span><span id="state-text">not started</span></span>
   <span class="chip" id="chip-payload" hidden>payload <b id="chip-payload-v">—</b></span>
   <span class="chip" id="chip-rate" hidden><b id="chip-rate-v">—</b> s/capture</span>
+  <span class="chip estopchip" id="chip-estop"><span class="dot" id="estop-dot"></span><span id="estop-text">E-stop not held</span></span>
   <div class="right">
-    <span class="railnote">Reads only. No lease, no E-stop, no movement commands &mdash; you drive from the tablet.</span>
+    <span class="railnote" id="railnote">Records only. It takes no lease and sends no movement command.</span>
+    <button type="button" class="estopbtn" id="estop-stop" hidden>STOP</button>
     <button type="button" class="iconbtn" id="open-setup" title="Set up the run" aria-label="Set up the run">&#9881;</button>
   </div>
 </header>
 
 <main>
 
-  <!-- ---------- left: the run, driving, numbers, map ---------- -->
+  <!-- ---------- left: the run, driving, numbers ---------- -->
   <div class="col side">
 
     <section class="panel" id="setup">
@@ -37,7 +39,14 @@
           <button id="stop" class="danger" hidden>End recording</button>
         </div>
         <button id="stop-top" class="danger" hidden>End recording</button>
-        <p class="estop">This page cannot stop the robot, and it never moves it. <b>End recording</b> stops capturing and writes the report. The E-stop is on the tablet.</p>
+        <div class="estop" id="estop-card">
+          <p id="estop-say">This page never moves the robot. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing here can stop Spot until this console holds an E-stop.</p>
+          <div class="row">
+            <button type="button" class="small" id="estop-hold">Hold the E-stop</button>
+            <button type="button" class="small" id="estop-release" hidden>Let it go</button>
+          </div>
+          <p class="tip" id="estop-tip">Use this when the tablet is not connected. The console registers its own E-stop with Spot, alongside any that is already there. While it holds one, <b>STOP</b> at the top cuts motor power, and closing this page or losing this laptop also stops the robot after <span id="estop-timeout">5</span> seconds of silence.</p>
+        </div>
       </div>
     </section>
 
@@ -60,7 +69,7 @@
           <input type="range" id="drive-speed" min="5" max="35" step="1" value="20">
           <span class="unit" id="drive-speed-label">0.20 m/s</span>
         </div>
-        <p class="tip" id="drive-note">W A S D or the arrow keys. Commands expire 0.35 s after they are sent, so Spot stops on its own if this laptop does. The class E-stop is the launcher's window, not this page.</p>
+        <p class="tip" id="drive-note">W A S D or the arrow keys. Commands expire 0.35 s after they are sent, so Spot stops on its own if this laptop does. The E-stop is the launcher's window, and this page too when the rail says it is holding one.</p>
       </div>
     </section>
 
@@ -77,23 +86,24 @@
         </div>
         <p class="explain" id="numbers-note" hidden></p>
         <div class="progress"><div class="bar-fill" id="progress"></div></div>
+
+        <!-- The three ceilings, as distances rather than as numbers to compare
+             yourself. A bar that is nearly full is the one reason a run ends
+             early, and the number alone never showed how close it was. -->
+        <div class="gauges" id="gauges" hidden>
+
+          <div class="gauge" data-gauge="payload">
+            <div class="grow"><span class="gname">payload</span><span class="gval" id="g-payload">&mdash;</span></div>
+            <div class="gtrack"><div class="gfill" id="gf-payload"></div></div>
+          </div>
+          <div class="gauge" data-gauge="battery">
+            <div class="grow"><span class="gname">battery</span><span class="gval" id="g-battery">&mdash;</span></div>
+            <div class="gtrack"><div class="gfill" id="gf-battery"></div></div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="panel mapwrap">
-      <div class="phead">
-        <span class="tab">Map</span>
-        <div class="dockopts">
-          <button type="button" class="chip-btn on" data-mapmode="plan">Plan</button>
-          <button type="button" class="chip-btn" data-mapmode="cloud">3D</button>
-        </div>
-      </div>
-      <div class="pbody">
-        <canvas id="map" width="560" height="300"></canvas>
-        <canvas id="cloud" width="960" height="720" hidden></canvas>
-        <p class="tip"><span id="cloud-count" hidden></span><span id="map-note">The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</span></p>
-      </div>
-    </section>
   </div>
 
   <!-- ---------- right: what the robot sees, and the record ---------- -->
@@ -118,9 +128,25 @@
           <div class="shot"><img id="img-overlay" hidden alt="thermal over visual"><span class="empty">no frame</span></div>
           <figcaption><b>OVERLAY</b> <span class="muted">thermal over visual &mdash; near things are offset</span></figcaption>
         </figure>
-        <figure class="cell" data-view="thermal">
-          <div class="shot"><img id="img-thermal" hidden alt="the thermal camera"><span class="empty">no frame</span></div>
-          <figcaption><b>THERMAL</b> <span class="muted" id="thermal-units">640&times;512</span></figcaption>
+        <figure class="cell" data-view="thermal" id="cell-thermal">
+          <div class="shot probe-host">
+            <img id="img-thermal" hidden alt="the thermal camera"><span class="empty">no frame</span>
+            <!-- The readout. A false-colour JPEG carries no temperatures, so
+                 the numbers travel separately and are looked up here. -->
+            <div class="crosshair" id="crosshair" hidden><i class="ch-v"></i><i class="ch-h"></i></div>
+            <div class="probe" id="probe" hidden>
+              <b id="probe-delta">&mdash;</b>
+              <span id="probe-abs" class="probe-abs">&mdash;</span>
+            </div>
+          </div>
+          <figcaption><b>THERMAL</b> <span class="muted" id="thermal-units">point at it for a reading</span></figcaption>
+          <!-- The ramp the picture is painted with, with its two ends in
+               degrees. Without it the image is a pattern, not a measurement. -->
+          <div class="scale" id="scale" hidden>
+            <span class="slow" id="scale-low">&mdash;</span>
+            <span class="sramp"></span>
+            <span class="shigh" id="scale-high">&mdash;</span>
+          </div>
         </figure>
         <figure class="cell" data-view="depth">
           <div class="shot"><img id="img-depth" hidden alt="the depth camera"><span class="empty">no frame</span></div>
@@ -134,21 +160,71 @@
       </div>
     </section>
 
+    <!-- Why the threshold fires where it does, under the picture it is about.
+         The detector compares every pixel against the surface around it; this
+         is the shape of that comparison, with the threshold drawn across it. -->
+    <section class="panel spread">
+      <div class="phead">
+        <span class="tab">This frame</span>
+        <span class="muted" id="hist-note">no frame yet</span>
+        <span class="tabnote">Every pixel&rsquo;s difference from the surface around it, counted. Dashed line: the threshold a region has to clear.</span>
+      </div>
+      <div class="pbody"><canvas id="hist" width="700" height="150"></canvas></div>
+    </section>
+
     <section class="panel record">
       <div class="phead">
         <button type="button" class="tab ghost on" data-tab="stages" role="tab">Checklist <span class="count" id="stage-count"></span></button>
         <button type="button" class="tab ghost" data-tab="log" role="tab">Transcript</button>
+        <button type="button" class="tab ghost" data-tab="diag" role="tab">Diagnostics</button>
         <button type="button" class="tab ghost" data-tab="result" role="tab" hidden>Output</button>
         <span class="tabnote" id="dock-note">Thermal and visual are treated as sharing one lens, which they do not: near things are offset. Findings are placed from depth, never from the overlay.</span>
       </div>
       <div class="pbody tabbody">
         <div class="pane on" data-pane="stages"><ul id="stages"><li class="none">nothing yet</li></ul></div>
         <div class="pane" data-pane="log"><pre id="transcript"></pre></div>
+        <div class="pane" data-pane="diag"><dl id="diag"></dl></div>
         <div class="pane" data-pane="result">
           <ul id="files"></ul>
           <p class="tip" id="rerun-note"></p>
         </div>
       </div>
+    </section>
+  </div>
+
+  <!-- ---------- right: where, and what was found there ---------- -->
+  <!-- The map and the list answer the same question, so they sit together and
+       are linked: picking a row marks it on the map. -->
+  <div class="col find">
+
+    <section class="panel mapwrap">
+      <div class="phead">
+        <span class="tab">Map</span>
+        <div class="dockopts">
+          <button type="button" class="chip-btn on" data-mapmode="plan">Plan</button>
+          <button type="button" class="chip-btn" data-mapmode="cloud">3D</button>
+        </div>
+      </div>
+      <div class="pbody">
+        <canvas id="map" width="560" height="380"></canvas>
+        <canvas id="cloud" width="960" height="720" hidden></canvas>
+        <p class="tip"><span id="cloud-count" hidden></span><span id="map-note">The walk is the line; numbered marks are places found. Hollow marks were set aside by the height band.</span></p>
+      </div>
+    </section>
+
+    <section class="panel findings">
+      <div class="phead">
+        <span class="tab">Findings</span>
+        <span class="muted" id="find-count"></span>
+        <div class="dockopts">
+          <button type="button" class="chip-btn on" data-findfilter="reported">Reported</button>
+          <button type="button" class="chip-btn" data-findfilter="all">With set aside</button>
+        </div>
+      </div>
+      <div class="pbody findbody">
+        <ol id="findlist"><li class="none">Places warmer than their surroundings appear here as they are confirmed.</li></ol>
+      </div>
+      <p class="tip findnote" id="find-note">Every figure is a difference from the surface around it in the same frame, never an absolute temperature.</p>
     </section>
   </div>
 

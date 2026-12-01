@@ -239,6 +239,15 @@ function drawMap(state) {
   for (const mark of marks) {
     const x = sx(mark.x);
     const y = sy(mark.y);
+    // The row picked in the list, marked here: the list says what, the map
+    // says where, and without this the two are read separately.
+    if (pickedFinding === mark.n) {
+      context.beginPath();
+      context.arc(x, y, 15, 0, Math.PI * 2);
+      context.lineWidth = 2;
+      context.strokeStyle = '#fcffa4';
+      context.stroke();
+    }
     context.beginPath();
     context.arc(x, y, 9, 0, Math.PI * 2);
     context.lineWidth = 1.6;
@@ -464,10 +473,13 @@ function paintCloud(points, route) {
   }
 }
 
+let resultSignature = '';
+
 function drawResult(state) {
   const tab = document.querySelector('.tab[data-tab="result"]');
   if (!state.result || state.running) {
     tab.hidden = true;
+    resultSignature = '';
     return;
   }
   // Appears only once there is something written, and takes the eye once,
@@ -476,6 +488,14 @@ function drawResult(state) {
   tab.hidden = false;
   if (firstTime) showTab('result');
   const files = state.result.files || {};
+  // Built once per result, not once per poll. This runs on every state poll,
+  // so rebuilding regardless re-fetched all three stills about four times a
+  // second for as long as the page stayed open, and `loadOutput` makes an
+  // object URL per fetch that nothing revokes — the comment above it saying
+  // these are fetched once each was describing an intention, not this code.
+  const signature = JSON.stringify([state.result.output, Object.keys(files)]);
+  if (signature === resultSignature) return;
+  resultSignature = signature;
   const list = $('files');
   list.textContent = '';
   for (const [name, path] of Object.entries(files)) {
@@ -575,11 +595,18 @@ function drawState(state) {
     }
   }
 
+  lastState = state;
   drawNumbers(state);
+  drawGauges(state);
   drawStages(state);
+  drawFindings(state);
+  drawDiagnostics(state);
   if (mapMode === 'cloud') drawCloud(); else drawMap(state);
   drawViews(state);
   drawResult(state);
+  // The pictures are fetched only when they are on screen; the numbers behind
+  // them follow the same rule, and a frame nobody points at costs nothing.
+  if (state.has_frame && shownViews().includes('thermal')) ensureReadings(state.frame_id);
 
   const log = $('transcript');
   const pane = log.parentElement;
@@ -589,6 +616,470 @@ function drawState(state) {
     log.textContent = text_;
     if (atBottom) pane.scrollTop = pane.scrollHeight;
   }
+}
+
+/* ---------- what was found ---------- */
+
+/* The list is what the run is for. The page carried a count of it and numbered
+ * marks on the map, which between them say how many and roughly where, and
+ * nothing at all about what: not the difference, not the address you would
+ * walk to, not how many frames agreed, not why one was set aside. All of that
+ * is already in the finding record. It just had nowhere to go.
+ *
+ * Rows degrade rather than guess. Until the server sends the whole record,
+ * each mark carries n/x/y/delta/reported and the rest of the row is left out.
+ */
+let findFilter = 'reported';
+let pickedFinding = null;
+let lastState = null;
+
+/* Inferno, sampled from the ramp `thermal/viewer.py:false_colour` paints the
+ * pictures with, so a row's colour and the frame's colour mean the same thing. */
+const RAMP = [[0, 0, 4], [27, 12, 65], [74, 12, 107], [120, 28, 109], [165, 44, 96],
+              [207, 68, 70], [237, 105, 37], [251, 155, 6], [247, 209, 61], [252, 255, 164]];
+
+function inferno(t) {
+  const u = Math.min(Math.max(t, 0), 1) * (RAMP.length - 1);
+  const i = Math.min(Math.floor(u), RAMP.length - 2);
+  const f = u - i;
+  const a = RAMP[i], b = RAMP[i + 1];
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`;
+}
+
+function unitWord(state) {
+  return (state.units || 'celsius') === 'celsius' ? '°C' : '';
+}
+
+function addStat(into, text) {
+  const span = document.createElement('span');
+  span.textContent = text;
+  into.append(span);
+}
+
+function findingRow(mark, state) {
+  const row = document.createElement('li');
+  row.className = mark.reported ? 'frow' : 'frow aside';
+  row.dataset.n = String(mark.n);
+  if (pickedFinding === mark.n) row.classList.add('picked');
+
+  const number = document.createElement('span');
+  number.className = 'fnum';
+  number.textContent = String(mark.n);
+  if (mark.reported) {
+    // Against the warmest thing this run found, so the column reads as an
+    // ordering within the walk rather than against an absolute scale this
+    // system does not have.
+    const top = Math.max(state.hottest || 0, mark.delta, 1);
+    number.style.background = inferno(0.25 + 0.75 * (mark.delta / top));
+  }
+
+  const body = document.createElement('div');
+  const delta = document.createElement('div');
+  delta.className = 'fdelta';
+  const figure = document.createElement('b');
+  figure.textContent = `+${Number(mark.delta).toFixed(1)}`;
+  delta.append(figure, document.createTextNode(
+    ` ${unitWord(state)} above the surface around it`.replace('  ', ' ')));
+  body.append(delta);
+
+  if (mark.where) {
+    const where = document.createElement('div');
+    where.className = 'fwhere';
+    where.textContent = mark.where;
+    body.append(where);
+  }
+
+  const stats = document.createElement('div');
+  stats.className = 'fstats';
+  if (mark.sightings) addStat(stats, `seen ${mark.sightings}×`);
+  if (typeof mark.sigma_m === 'number') addStat(stats, `±${mark.sigma_m.toFixed(2)} m`);
+  if (typeof mark.range_m === 'number') addStat(stats, `${mark.range_m.toFixed(1)} m away`);
+  if (typeof mark.height_m === 'number' && !mark.where) {
+    addStat(stats, `${mark.height_m.toFixed(2)} m up`);
+  }
+  if (stats.childElementCount) body.append(stats);
+
+  if (!mark.reported) {
+    const why = document.createElement('div');
+    why.className = 'faside';
+    why.textContent = mark.why || mark.set_aside
+      || 'set aside, and kept in the record with its reason';
+    body.append(why);
+  }
+
+  row.append(number, body);
+  row.addEventListener('click', () => {
+    pickedFinding = pickedFinding === mark.n ? null : mark.n;
+    if (lastState) drawFindings(lastState);
+    if (mapMode !== 'cloud' && lastState) drawMap(lastState);
+  });
+  return row;
+}
+
+/* Both lists below are rebuilt from scratch when they change and left alone
+ * when they have not. At one poll every 700 ms, rebuilding regardless threw
+ * away the rows under the pointer several times a second, which loses a
+ * half-made text selection and makes a long list flicker. */
+let findSignature = '';
+let diagSignature = '';
+
+function drawFindings(state) {
+  const list = $('findlist');
+  const marks = state.marks || [];
+  const signature = JSON.stringify([marks, findFilter, pickedFinding, state.units, state.running]);
+  if (signature === findSignature) return;
+  findSignature = signature;
+  const aside = marks.filter((m) => !m.reported).length;
+  const shown = findFilter === 'all' ? marks : marks.filter((m) => m.reported);
+
+  $('find-count').textContent = marks.length
+    ? (aside ? `${marks.length - aside} reported · ${aside} set aside` : `${marks.length}`)
+    : '';
+
+  list.textContent = '';
+  if (!shown.length) {
+    const none = document.createElement('li');
+    none.className = 'none';
+    none.textContent = marks.length
+      ? 'Every place found was set aside by the height band. Switch to “With set aside” to read them and the reason each was.'
+      : (state.running
+        ? 'Nothing yet. Places warmer than their surroundings appear here as frames are checked.'
+        : 'Places warmer than their surroundings appear here as they are confirmed.');
+    list.append(none);
+  } else {
+    for (const mark of shown) list.append(findingRow(mark, state));
+  }
+
+  $('find-note').textContent = (state.units || 'celsius') === 'celsius'
+    ? 'Every figure is a difference from the surface around it in the same frame, never an absolute temperature.'
+    : 'This run captured a colourised stream, so the figures order the findings and are not degrees.';
+}
+
+/* ---------- the reading under the pointer ---------- */
+
+/* A false-colour JPEG cannot be read back to degrees — the ramp is not
+ * invertible once it has been written to a lossy image, and the low and high
+ * it was scaled against are not in the file either. So the numbers come down
+ * separately, on a coarser grid than the sensor's, which is all a pointer can
+ * resolve anyway.
+ *
+ * Both the reading and the local background arrive, because the difference
+ * between them is the only quantity this system claims. The absolute figure is
+ * shown beside it with its offset stated rather than dropped.
+ */
+let readings = null;
+let readingsFor = '';
+let readingsBusy = false;
+let readingsOff = false;
+let readingsNextTry = 0;
+
+async function ensureReadings(frameId) {
+  if (readingsOff || !frameId || readingsFor === frameId || readingsBusy) return;
+  // A frame is claimed on success only, and a failure buys a few seconds of
+  // quiet instead. Claiming it before the request did stop the retry storm,
+  // and it also made one transient 403 blank the readout for the rest of a
+  // finished run, because the last frame never changes and so was never
+  // asked for again.
+  if (performance.now() < readingsNextTry) return;
+  readingsBusy = true;
+  try {
+    const data = await api('/api/frame/values');
+    if (data && data.frame_id) {
+      readings = data;
+      readingsFor = data.frame_id;
+      const scale = $('scale');
+      const degrees = data.units === 'celsius';
+      scale.hidden = false;
+      $('scale-low').textContent = degrees ? `${data.low.toFixed(0)} °C` : 'cool';
+      $('scale-high').textContent = degrees ? `${data.high.toFixed(0)} °C` : 'warm';
+      $('thermal-units').textContent = `${data.full_width}×${data.full_height} — point at it for a reading`;
+      drawHistogram();
+    }
+  } catch (error) {
+    /* No frame, or a console that does not serve readings. The picture still
+       shows; it just carries no numbers, which is the honest fallback. */
+    readings = null;
+    $('scale').hidden = true;
+    hideProbe();
+    // A console that has no such endpoint is asked once, not once per frame.
+    if (/not found/i.test(error.message || '')) readingsOff = true;
+    readingsNextTry = performance.now() + 3000;
+    drawHistogram();
+  } finally {
+    readingsBusy = false;
+  }
+}
+
+/* The shape of the comparison the detector makes, for the frame on screen.
+ *
+ * The threshold was a number in a form with a sentence of advice attached, and
+ * no way to see whether it suited the room you were standing in. This is every
+ * pixel's difference from the surface around it, counted into bins, with the
+ * threshold drawn across it: a wall of cloud to the right of the line means
+ * the frame is about to fill with regions, and nothing near it means the
+ * threshold is too high for what is in front of the robot.
+ *
+ * The count axis is logarithmic. It has to be: the overwhelming majority of a
+ * frame is wall sitting at no difference at all, and on a linear axis a warm
+ * laptop is one pixel high beside it.
+ */
+const HIST_LOW = -8;
+const HIST_HIGH = 44;
+const HIST_BINS = 104;
+
+function drawHistogram() {
+  const canvas = $('hist');
+  const context = canvas.getContext('2d');
+  // Unlike the map, this canvas is given a CSS height rather than an aspect
+  // ratio, so its backing store has to be sized to match or the bars are drawn
+  // at one scale and squashed to another.
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = canvas.clientWidth || 700;
+  const height = canvas.clientHeight || 86;
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const note = $('hist-note');
+
+  if (!readings || !readings.values) {
+    note.textContent = readingsOff ? 'readings not served' : 'no frame yet';
+    context.fillStyle = '#6c6286';
+    context.font = '12px system-ui, sans-serif';
+    context.fillText('the spread of this frame appears here', 12, 26);
+    return;
+  }
+
+  const degrees = readings.units === 'celsius';
+  const differences = new Float64Array(readings.values.length);
+  let hottest = -Infinity;
+  let coldest = Infinity;
+  for (let i = 0; i < readings.values.length; i += 1) {
+    const difference = readings.values[i] - readings.background[i];
+    differences[i] = difference;
+    if (difference > hottest) hottest = difference;
+    if (difference < coldest) coldest = difference;
+  }
+  // Degrees get a fixed axis, so the shape of one frame can be compared with
+  // the shape of the next. A colourised stream has no degrees and no stable
+  // range at all — it is rescaled per frame — so its axis comes from the frame
+  // and is labelled as an ordering rather than as a number.
+  const low = degrees ? HIST_LOW : coldest;
+  const high = degrees ? HIST_HIGH : Math.max(hottest, coldest + 1e-3);
+  const span = high - low;
+  const bins = new Array(HIST_BINS).fill(0);
+  for (let i = 0; i < differences.length; i += 1) {
+    const slot = Math.floor(((differences[i] - low) / span) * HIST_BINS);
+    bins[Math.min(HIST_BINS - 1, Math.max(0, slot))] += 1;
+  }
+  const tallest = Math.max(...bins, 1);
+  const floor = height - 16;
+  const barWidth = width / HIST_BINS;
+
+  for (let i = 0; i < HIST_BINS; i += 1) {
+    if (!bins[i]) continue;
+    const share = Math.log10(1 + bins[i]) / Math.log10(1 + tallest);
+    const middle = low + ((i + 0.5) / HIST_BINS) * span;
+    context.fillStyle = inferno(0.18 + 0.82 * Math.min(Math.max(middle, 0) / 30, 1));
+    const tall = Math.max(1, share * (floor - 10));
+    context.fillRect(i * barWidth, floor - tall, Math.max(1, barWidth - 0.6), tall);
+  }
+
+  const across = (value) => ((value - low) / span) * width;
+  const atZero = across(0);
+  if (atZero >= 0 && atZero <= width) {
+    context.strokeStyle = '#3d3059';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(atZero, 4);
+    context.lineTo(atZero, floor);
+    context.stroke();
+  }
+
+  const threshold = readings.threshold;
+  if (typeof threshold === 'number' && across(threshold) <= width - 2) {
+    const at = across(threshold);
+    context.strokeStyle = '#f5a524';
+    context.setLineDash([4, 3]);
+    context.beginPath();
+    context.moveTo(at, 4);
+    context.lineTo(at, floor);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = '#f5a524';
+    context.font = '10px ui-monospace, Menlo, monospace';
+    context.fillText(`+${threshold}`, Math.min(at + 4, width - 26), 13);
+  }
+
+  context.fillStyle = '#6c6286';
+  context.font = '10px ui-monospace, Menlo, monospace';
+  context.fillText(degrees ? `${HIST_LOW}` : 'cooler', 2, height - 4);
+  if (degrees && atZero > 20) context.fillText('0', atZero - 3, height - 4);
+  context.textAlign = 'right';
+  context.fillText(degrees ? `+${HIST_HIGH}` : 'warmer', width - 2, height - 4);
+  context.textAlign = 'left';
+
+  note.textContent = degrees && isFinite(hottest)
+    ? `hottest ${hottest >= 0 ? '+' : ''}${hottest.toFixed(1)} °C over its background`
+    : 'relative units';
+}
+
+function hideProbe() {
+  $('probe').hidden = true;
+  $('crosshair').hidden = true;
+}
+
+/* `object-fit: contain` letterboxes the picture inside its box, so the pointer
+ * has to be mapped against the drawn image rather than against the element, or
+ * every reading near an edge is the wrong pixel. */
+function drawnBox(host, aspect) {
+  const rect = host.getBoundingClientRect();
+  let width = rect.width;
+  let height = rect.height;
+  if (rect.width / rect.height > aspect) width = rect.height * aspect;
+  else height = rect.width / aspect;
+  return { rect, width, height,
+           left: rect.left + (rect.width - width) / 2,
+           top: rect.top + (rect.height - height) / 2 };
+}
+
+function probeAt(event) {
+  const host = event.currentTarget;
+  if (!readings || !readings.values) return hideProbe();
+  const box = drawnBox(host, readings.width / readings.height);
+  const u = (event.clientX - box.left) / box.width;
+  const v = (event.clientY - box.top) / box.height;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return hideProbe();
+
+  const column = Math.min(readings.width - 1, Math.floor(u * readings.width));
+  const line = Math.min(readings.height - 1, Math.floor(v * readings.height));
+  const index = line * readings.width + column;
+  const value = readings.values[index];
+  const background = readings.background[index];
+  if (value === undefined || background === undefined) return hideProbe();
+
+  const degrees = readings.units === 'celsius';
+  const difference = value - background;
+  const sign = difference >= 0 ? '+' : '−';
+  $('probe-delta').textContent = `${sign}${Math.abs(difference).toFixed(1)}${degrees ? ' °C' : ''}`;
+  $('probe-delta').style.color = inferno(0.3 + 0.7 * Math.min(Math.abs(difference) / 30, 1));
+  $('probe-abs').textContent = degrees
+    ? `${value.toFixed(1)} over ${background.toFixed(1)}`
+    : 'relative, not degrees';
+
+  const vertical = $('crosshair').querySelector('.ch-v');
+  const horizontal = $('crosshair').querySelector('.ch-h');
+  vertical.style.left = `${event.clientX - box.rect.left}px`;
+  horizontal.style.top = `${event.clientY - box.rect.top}px`;
+  $('crosshair').hidden = false;
+  $('probe').hidden = false;
+}
+
+/* ---------- the heat ceilings ---------- */
+
+function drawGauges(state) {
+  const limits = state.limits || {};
+  const pairs = [['payload', state.payload_c, limits.payload],
+                 ['battery', state.battery_c, limits.battery]];
+  const any = pairs.some(([, value]) => typeof value === 'number');
+  $('gauges').hidden = !any;
+  if (!any) return;
+  for (const [name, value, limit] of pairs) {
+    const gauge = document.querySelector(`[data-gauge="${name}"]`);
+    if (typeof value !== 'number' || !limit) {
+      gauge.classList.remove('near', 'over');
+      $(`g-${name}`).textContent = '—';
+      $(`gf-${name}`).style.width = '0';
+      continue;
+    }
+    // From 20 °C, not from zero: a bar that starts at absolute zero never
+    // moves, and the part worth seeing is the last few degrees.
+    const share = Math.min(1, Math.max(0, (value - 20) / Math.max(limit - 20, 1)));
+    $(`g-${name}`).textContent = `${value.toFixed(1)} / ${limit} °C`;
+    $(`gf-${name}`).style.width = `${share * 100}%`;
+    gauge.classList.toggle('near', value >= limit - 3 && value < limit);
+    gauge.classList.toggle('over', value >= limit);
+  }
+}
+
+/* ---------- diagnostics ---------- */
+
+/* What the run knows about itself, and the three things it does not. These
+ * were written to the recording and nowhere else, which meant reading a file
+ * to answer "what threshold was that at" about a run still going. */
+function addRow(list, term, value, weak) {
+  const dt = document.createElement('dt');
+  dt.textContent = term;
+  const dd = document.createElement('dd');
+  dd.textContent = value;
+  if (weak) dd.className = 'weak';
+  list.append(dt, dd);
+}
+
+function drawDiagnostics(state) {
+  const signature = JSON.stringify([state.place, state.captures, state.wanted, state.mode,
+                                    state.units, state.cycle_s, state.depth_percent,
+                                    Math.round(state.elapsed_s || 0), state.sightings,
+                                    state.findings, state.map, state.output, state.limits,
+                                    state.unplaced, state.mispointed]);
+  if (signature === diagSignature) return;
+  diagSignature = signature;
+  const list = $('diag');
+  list.textContent = '';
+  const where = { room: 'a room, every height reported',
+                  tunnel: 'a tunnel, 1.00 to 2.10 m reported',
+                  demo: 'offline demo, no robot contacted' }[state.place];
+  if (where) addRow(list, 'place', where);
+  addRow(list, 'captures', state.wanted ? `${state.captures} of ${state.wanted}` : '—');
+  if (state.mode) addRow(list, 'stream', state.mode);
+  addRow(list, 'units', (state.units || 'celsius') === 'celsius'
+    ? 'celsius, as differences' : 'relative, an ordering only');
+  if (state.cycle_s) addRow(list, 's / capture', String(state.cycle_s));
+  if (typeof state.depth_percent === 'number') {
+    addRow(list, 'with depth', `${state.depth_percent}%`);
+  }
+  if (state.elapsed_s) {
+    const seconds = Math.round(state.elapsed_s);
+    addRow(list, 'elapsed', seconds < 90 ? `${seconds} s`
+      : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`);
+  }
+  if (state.sightings) addRow(list, 'sightings', `${state.sightings} fused into ${state.findings}`);
+  // The gap between the detector firing and a finding coming out. It was
+  // written to the recording and nowhere else, so mid-run the only evidence
+  // that something warm had been seen and dropped was its absence.
+  const unplaced = state.unplaced || {};
+  const dropped = Object.values(unplaced).reduce((total, n) => total + n, 0);
+  if (dropped) {
+    addRow(list, 'seen, not placed', String(dropped));
+    for (const [reason, count] of Object.entries(unplaced)) {
+      addRow(list, '', `${count} × ${reason}`, true);
+    }
+  }
+  if (state.mispointed) {
+    addRow(list, 'mispointed', `${state.mispointed} frames, nothing placed from them`);
+  }
+  if (state.map) {
+    addRow(list, 'map', `${state.map.points} points from ${state.map.integrated} frames`
+      + (state.map.behind ? `, ${state.map.behind} behind` : ''));
+  }
+  if (state.output) addRow(list, 'writing to', state.output);
+
+  const limits = state.limits || {};
+  if (limits.payload) {
+    addRow(list, 'stops at', `payload ${limits.payload} °C · battery ${limits.battery} °C · motor ${limits.motor} °C`);
+  }
+
+  const caveat = document.createElement('p');
+  caveat.className = 'sub';
+  caveat.textContent = 'What no setting fixes: the thermal and depth cameras are '
+    + 'treated as sharing one lens, so a finding\'s 3D position carries an unknown '
+    + 'offset and the route address is the one to trust; absolute temperature is '
+    + 'uncalibrated, which is why findings are differences; bare metal reads colder '
+    + 'than it is and a polished surface can read hot while being at ambient; and '
+    + 'nothing here recognises objects.';
+  list.append(caveat);
 }
 
 /* ---------- the loop ---------- */
@@ -704,6 +1195,40 @@ for (const button of document.querySelectorAll('.chip-btn[data-layout]')) {
   });
 }
 $('single-pick').addEventListener('change', applyLayout);
+
+for (const button of document.querySelectorAll('.chip-btn[data-findfilter]')) {
+  button.addEventListener('click', () => {
+    findFilter = button.dataset.findfilter;
+    for (const other of document.querySelectorAll('.chip-btn[data-findfilter]')) {
+      other.classList.toggle('on', other.dataset.findfilter === findFilter);
+    }
+    if (lastState) drawFindings(lastState);
+  });
+}
+
+/* The readout follows the pointer over the thermal cell only. The overlay is
+ * drawn in the visual camera's frame with the thermal warped into it, so a
+ * pixel there does not index the thermal grid and a reading taken from it
+ * would be confidently wrong. */
+const probeHost = $('cell-thermal').querySelector('.shot');
+probeHost.addEventListener('mousemove', probeAt);
+probeHost.addEventListener('mouseleave', hideProbe);
+
+/* Clicking a view enlarges it, and clicking the enlarged one goes back. The
+ * dropdown did this already, which meant choosing "One large" and then finding
+ * the view in a select — two controls for a thing the picture itself is the
+ * obvious target for. */
+for (const cell of document.querySelectorAll('.cell')) {
+  cell.addEventListener('click', () => {
+    if (layout === 'one') {
+      layout = 'grid';
+    } else {
+      layout = 'one';
+      $('single-pick').value = cell.dataset.view;
+    }
+    applyLayout();
+  });
+}
 
 /* ---------- settings that outlive a run ---------- */
 
@@ -883,7 +1408,101 @@ if (DRIVING) {
   pollDrive();
 }
 
+/* ---------- the E-stop ----------
+ *
+ * Two controls that must never be mistaken for each other. "End recording"
+ * stops capturing. STOP cuts motor power, and exists on the page only while
+ * this console holds an E-stop endpoint.
+ *
+ * The rail is written from the server's answer every time, never from what
+ * this page just asked for. A STOP that reports success because the click
+ * handler ran, rather than because the robot was told, is the exact failure
+ * this whole control exists to avoid.
+ */
+let estopState = {held: false, cut: false, acquiring: false};
+
+function drawEstop(state) {
+  estopState = state;
+  const held = !!state.held, cut = !!state.cut, busy = !!state.acquiring;
+  const dot = $('estop-dot'), text = $('estop-text'), chip = $('chip-estop');
+
+  chip.classList.toggle('held', held && !cut);
+  chip.classList.toggle('cut', cut);
+  dot.className = 'dot' + (cut ? ' bad' : held ? ' good' : '');
+  text.textContent = cut ? 'POWER CUT by this page'
+    : held ? 'E-stop held by this page'
+    : busy ? 'taking the E-stop…'
+    : 'E-stop not held';
+
+  // Visible whenever an E-stop is held, including after a cut: the control that
+  // cut power is the only one that can give it back, and hiding it would leave
+  // the tip telling you to press a button that is not there.
+  $('estop-stop').hidden = !held;
+  $('estop-stop').textContent = cut ? 'ALLOW POWER' : 'STOP';
+  $('estop-stop').classList.toggle('allow', cut);
+  $('estop-hold').hidden = held || busy;
+  $('estop-release').hidden = !held;
+  $('estop-hold').textContent = busy ? 'taking it…' : 'Hold the E-stop';
+  $('estop-hold').disabled = busy;
+  if (state.timeout_s) $('estop-timeout').textContent = String(state.timeout_s);
+
+  $('railnote').textContent = held
+    ? 'Records only, and holds an E-stop. Closing this page stops the robot.'
+    : 'Records only. It takes no lease and sends no movement command.';
+
+  $('estop-say').innerHTML = cut
+    ? 'Motor power is <b>cut</b>. Spot will not move until you allow it again, and it may sit down where it is. Check the robot before allowing power.'
+    : held
+      ? 'This console is holding an E-stop. <b>STOP</b> at the top cuts motor power. <b>End recording</b> is a different button and does nothing to the robot.'
+      : 'This page never moves the robot. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing here can stop Spot until this console holds an E-stop.';
+
+  const problem = state.error || '';
+  $('estop-tip').classList.toggle('bad', !!problem);
+  if (problem) $('estop-tip').textContent = problem;
+  else if (cut) $('estop-tip').textContent = 'Press STOP again to allow power once the robot is clear.';
+}
+
+async function pollEstop() {
+  try {
+    drawEstop(await api('/api/estop'));
+  } catch (error) {
+    /* The console answering nothing at all is already shown by the run state. */
+  }
+}
+
+$('estop-stop').addEventListener('click', async () => {
+  const cutting = !estopState.cut;
+  try {
+    drawEstop(await api(cutting ? '/api/estop/stop' : '/api/estop/allow', {}));
+  } catch (error) {
+    $('estop-tip').textContent = error.message;
+    $('estop-tip').classList.add('bad');
+  }
+});
+
+$('estop-hold').addEventListener('click', async () => {
+  try {
+    drawEstop(await api('/api/estop/hold', {host: $('host').value.trim(),
+                                            user: $('user').value.trim()}));
+  } catch (error) {
+    $('estop-tip').textContent = error.message;
+    $('estop-tip').classList.add('bad');
+  }
+});
+
+$('estop-release').addEventListener('click', async () => {
+  try {
+    drawEstop(await api('/api/estop/release', {}));
+  } catch (error) {
+    $('estop-tip').textContent = error.message;
+    $('estop-tip').classList.add('bad');
+  }
+});
+
 choosePlace('room');
+drawHistogram();
 applyLayout();
 applyRemembered();
 startPolling();
+pollEstop();
+setInterval(pollEstop, 1000);

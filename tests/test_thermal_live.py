@@ -450,15 +450,25 @@ class PipelineOnLiveFramesTests(unittest.TestCase):
         self.assertEqual(run.units, CELSIUS)
         self.assertEqual(len(run.ambient), 4)
 
-    def test_no_module_imports_a_command_lease_or_estop_service(self):
-        """The read-only promise, checked against the imports rather than asserted.
+    def test_no_module_imports_a_command_or_lease_service(self):
+        """The promise that this package never moves the robot, checked.
 
         Prose in a docstring is not evidence. This walks every import in the
-        package and fails if any of them could move the robot.
+        package and fails if any of them could move Spot.
+
+        `estop` used to be on this list and is not any more. The console now
+        holds an E-stop endpoint, because the tablet is not always connected and
+        the operator needs something that stops the robot from the page they are
+        already looking at. That is a real widening of what this package may do,
+        so it is written down rather than quietly dropped: an endpoint can only
+        ever stop the robot, never move it, which is why it is the one piece of
+        robot authority allowed through here. The lease and the command clients
+        are still forbidden, and the next test pins which E-stop names may be
+        imported so that nothing else arrives under the same banner.
         """
         import ast
         import pathlib
-        forbidden = ("lease", "estop", "e_stop", "robot_command", "power", "docking",
+        forbidden = ("lease", "robot_command", "power", "docking",
                      "autowalk", "graph_nav", "arm")
         offenders = []
         for path in sorted(pathlib.Path("thermal").glob("*.py")):
@@ -475,6 +485,42 @@ class PipelineOnLiveFramesTests(unittest.TestCase):
                            for word in forbidden):
                         offenders.append(f"{path.name}: {name}")
         self.assertEqual(offenders, [], "a read-only application imported a command service")
+
+    def test_only_the_stopping_half_of_the_estop_api_is_imported(self):
+        """Dropping `estop` from the list above opened a door. This is the width of it.
+
+        The E-stop module of the SDK is not only endpoints and keepalives; it is
+        also the place somebody would reach for while adding something this
+        package should not have. So the names are allowlisted rather than the
+        module, and anything new has to be added here on purpose, by someone
+        reading the sentence above about what an endpoint can and cannot do.
+        """
+        import ast
+        import pathlib
+        allowed = {"EstopClient", "EstopEndpoint", "EstopKeepAlive", "estop_pb2"}
+        offenders = []
+        for path in sorted(pathlib.Path("thermal").glob("*.py")):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom):
+                    continue
+                module = (node.module or "").lower()
+                # Only the SDK's surface is policed here. This package's own
+                # estop_hold module is the thing doing the policing, and an
+                # earlier version of this test flagged it for importing itself.
+                if not module.startswith("bosdyn"):
+                    continue
+                from_estop = "estop" in module.replace(".", "_").split("_")
+                for alias in node.names:
+                    # Either the module is the E-stop one, or the name itself is
+                    # an E-stop name reached from somewhere else, which is how
+                    # estop_pb2 arrives (from bosdyn.api, not bosdyn.client.estop).
+                    if not from_estop and "estop" not in alias.name.lower():
+                        continue
+                    if alias.name not in allowed:
+                        offenders.append(f"{path.name}: {node.module}.{alias.name}")
+        self.assertEqual(offenders, [],
+                         "an E-stop import outside the stopping half of the API")
 
 
 if __name__ == "__main__":

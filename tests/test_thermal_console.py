@@ -399,12 +399,53 @@ class RememberedSettingsTests(unittest.TestCase):
 
 
 class WordingTests(unittest.TestCase):
-    """The page may not imply it can stop the robot, because it cannot.
+    """What the page claims about stopping the robot, pinned.
 
     This is the one piece of copy on the page that someone could act on in a
     room with a walking robot, so it is pinned here rather than left to a
     reviewer to notice if it drifts.
+
+    These tests used to assert the page could not stop the robot, because it
+    could not. It can now: the console registers its own E-stop endpoint when
+    asked, so that an operator working without the tablet has something that
+    stops Spot on the page they are already watching. That is a real change in
+    what the page is, and the honest response was to re-aim these tests rather
+    than loosen them. The forbidden-word scan below still runs over every
+    control on the page; exactly one control is exempt, by id, and the test
+    fails if that control stops existing.
     """
+
+    # Wording that offers to stop the *robot* rather than the recording.
+    # "e-stop" and a bare "Stop" were the first two; the others are here
+    # because a reviewer asked whether a button called "Emergency stop"
+    # would be caught, and it would not have been.
+    STOPPING_WORDS = ("e-stop", "estop", "emergency", "kill", "halt", "abort")
+
+    # The controls allowed to say "E-stop", identified by id rather than by
+    # label, so that renaming a button cannot widen the exemption. Only the
+    # first of these stops the robot; the other two take and give back the
+    # authority, and are listed because the scan reads labels and cannot tell
+    # "Hold the E-stop" from a button offering to stop Spot.
+    ESTOP_CONTROL_IDS = ('id="estop-stop"', 'id="estop-hold"', 'id="estop-release"')
+
+    @classmethod
+    def offending_controls(cls, page):
+        """Controls that offer to stop the robot and are not the E-stop itself.
+
+        Shared by the guard and by the test that proves the guard still bites,
+        so the two can never drift apart — which is how its predecessor quietly
+        stopped catching anything.
+        """
+        import re
+        found = []
+        for attrs, label in re.findall(r"<button([^>]*)>(.*?)</button>", page,
+                                       re.S | re.I):
+            text = re.sub(r"<[^>]+>", "", label).strip().lower()
+            if any(known in attrs for known in cls.ESTOP_CONTROL_IDS):
+                continue
+            if text == "stop" or any(word in text for word in cls.STOPPING_WORDS):
+                found.append(text)
+        return found
 
     def setUp(self):
         self.page = Path("thermal/web/index.html").read_text()
@@ -412,57 +453,68 @@ class WordingTests(unittest.TestCase):
         # reaches the operator is spread across both files.
         self.copy = self.page + Path("thermal/web/console.js").read_text()
 
-    def test_no_control_on_the_page_is_labelled_an_estop(self):
+    def test_only_the_console_estop_may_offer_to_stop_the_robot(self):
         """What matters is what a *control* claims, not how often the word appears.
 
         An earlier version of this test kept a list of approved sentences and
         asserted the word "E-stop" appeared nowhere else. That punished adding
         honest safety wording: it failed the first time a line was added saying
         the E-stop is the launcher's window. The question worth asking is
-        narrower and does not rot — does anything clickable call itself one?
+        narrower and does not rot — does anything clickable offer to stop the
+        robot without being the thing that actually can?
         """
         import re
-        labels = re.findall(r"<button[^>]*>(.*?)</button>", self.page, re.S | re.I)
-        self.assertTrue(labels, "no buttons found; the parse is wrong")
-        # Any wording that offers to stop the *robot* rather than the recording.
-        # "e-stop" and a bare "Stop" were the first two; the others are here
-        # because a reviewer asked whether a button called "Emergency stop"
-        # would be caught, and it would not have been.
-        forbidden = ("e-stop", "estop", "emergency", "kill", "halt", "abort")
-        for label in labels:
-            text = re.sub(r"<[^>]+>", "", label).strip().lower()
-            for word in forbidden:
-                self.assertNotIn(word, text,
-                                 f"a control offers to stop the robot: {text!r}")
-            self.assertNotEqual(text, "stop", "a bare Stop button reads as an E-stop")
+        self.assertTrue(re.findall(r"<button[^>]*>", self.page),
+                        "no buttons found; the parse is wrong")
+        self.assertEqual(self.offending_controls(self.page), [],
+                         "a control offers to stop the robot and is not the E-stop")
         self.assertIn("End recording", self.page)
+
+    def test_the_exempt_control_exists_and_is_the_real_estop(self):
+        """An exemption nobody uses would quietly become an exemption for anything.
+
+        If the STOP control is ever removed, the ids in ESTOP_CONTROL_IDS stop
+        matching anything and the scan above goes back to covering every button
+        — which is correct — but the page would then hold an E-stop with no way
+        to fire it. So their existence is pinned, and so is the wiring, because
+        a button that looks like an E-stop and calls nothing is the worst
+        object on this page.
+        """
+        for known in self.ESTOP_CONTROL_IDS:
+            self.assertIn(known, self.page, f"the exempt control {known} is gone")
+        script = Path("thermal/web/console.js").read_text()
+        for route in ("/api/estop/stop", "/api/estop/hold", "/api/estop/release"):
+            self.assertIn(route, script, f"nothing on the page calls {route}")
 
     def test_a_control_that_offered_to_stop_the_robot_would_fail_this(self):
         """The guard above is only worth having if it actually catches one.
 
         Checked against the real page with one label swapped, so the test
         cannot quietly stop catching anything the way its predecessor did.
+        The swap targets "End recording", which carries no exempting id, so a
+        pass here also proves the exemption is not leaking to other controls.
         """
-        import re
         for pretend in ("Emergency stop", "E-STOP", "Kill", "Halt", "Abort", "Stop"):
             probe = self.page.replace(">End recording<", f">{pretend}<", 1)
-            labels = re.findall(r"<button[^>]*>(.*?)</button>", probe, re.S | re.I)
-            texts = [re.sub(r"<[^>]+>", "", l).strip().lower() for l in labels]
-            caught = any(
-                any(word in t for word in
-                    ("e-stop", "estop", "emergency", "kill", "halt", "abort"))
-                or t == "stop"
-                for t in texts)
-            self.assertTrue(caught, f"a button called {pretend!r} would slip through")
+            self.assertNotEqual(
+                self.offending_controls(probe), [],
+                f"a button called {pretend!r} would slip through")
 
-    def test_every_mention_of_the_estop_puts_it_somewhere_else(self):
-        """The page may name the E-stop, but only to say where it actually is."""
+    def test_every_mention_of_the_estop_says_where_the_authority_is(self):
+        """The page may name the E-stop, but only to say who is holding it.
+
+        The list of acceptable answers grew by one when the console became able
+        to hold an endpoint itself. It is still a list, and still explicit: a
+        sentence that mentions the E-stop without locating it is the shape of
+        every stale safety claim this project has had to chase down.
+        """
         import re
         for sentence in re.findall(r"[^.>]*e-stop[^.<]*", self.page, re.I):
             lowered = sentence.lower()
             self.assertTrue(
                 any(where in lowered for where in
-                    ("tablet", "launcher", "no lease", "not this page")),
+                    ("tablet", "launcher", "no lease", "not this page",
+                     "held", "holding", "holds", "hold the e-stop", "console")),
                 f"a mention of the E-stop that does not say where it is: {sentence!r}")
 
     def test_the_script_never_puts_the_old_label_back(self):
@@ -497,14 +549,41 @@ class WordingTests(unittest.TestCase):
         self.assertIn("records while you drive from the tablet", self.page)
 
     def test_the_page_says_it_never_moves_the_robot(self):
-        self.assertIn("it never moves it", self.page)
+        """The claim that survived the change, and the reason the rest could.
 
-    def test_the_page_says_where_the_estop_actually_is(self):
-        self.assertIn("This page cannot stop the robot", self.page)
-        self.assertIn("The E-stop is on the tablet", self.page)
+        Stopping and moving are different powers. The console took the first
+        and still refuses the second, which is what makes the E-stop hold
+        defensible rather than a quiet widening of what this page does.
+        """
+        self.assertIn("never moves the robot", self.page)
 
-    def test_the_page_says_it_only_reads(self):
-        self.assertIn("No lease, no E-stop, no movement commands", self.page)
+    def test_the_page_distinguishes_ending_the_recording_from_stopping_spot(self):
+        """Two buttons, two outcomes, and the page may not blur them.
+
+        This is the replacement for the test that asserted the page could not
+        stop the robot at all. The risk it guarded against has not gone away,
+        it has moved: the danger now is an operator who presses the wrong one
+        of two controls that both read as "stop".
+        """
+        self.assertIn("does nothing to the robot", self.page)
+        self.assertIn("End recording", self.page)
+        script = Path("thermal/web/console.js").read_text()
+        # And the script says the same thing when the state changes under it.
+        self.assertIn("is a different button and does nothing to the robot", script)
+
+    def test_the_page_says_what_closing_it_does_to_the_robot(self):
+        """The fail-safe is only a safety feature if the operator knows about it.
+
+        Holding an endpoint means quitting the console stops the robot. That is
+        the correct behaviour and a genuine surprise, so it is stated on the
+        page rather than left in a docstring.
+        """
+        script = Path("thermal/web/console.js").read_text()
+        self.assertIn("Closing this page stops the robot", script)
+        self.assertIn("seconds of silence", self.page)
+
+    def test_the_page_says_it_takes_no_lease(self):
+        self.assertIn("takes no lease and sends no movement command", self.page)
 
     def test_the_height_band_is_given_in_units(self):
         """A toggle that does not say what it changes is a toggle nobody trusts."""

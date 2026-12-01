@@ -6,14 +6,25 @@ with depth and the payload temperature each arrive once and scroll away. This
 puts those in a fixed place, puts the knobs behind labelled controls, and shows
 the frames as they arrive.
 
-Nothing here commands the robot, and that is checked rather than claimed:
+Nothing here moves the robot, and that is checked rather than claimed:
 `tests/test_thermal_live.py` walks every import in this package, including this
-module, and fails on anything that could move Spot. Driving stays with the
-tablet, which also keeps the E-stop. See `docs/thermal-console.md` for why
-driving is not here and for what the lease does and does not stop.
+module, and fails on a lease or a command client. Driving stays elsewhere. See
+`docs/thermal-console.md` for why driving is not here and for what the lease
+does and does not stop.
 
-The page's "End the run" button is not an E-stop and does not claim to be. It
-stops capturing and writes the report, which is what Ctrl-C does in a terminal.
+The console can hold an E-stop, and holds none until asked. That is not a
+contradiction of the paragraph above: an E-stop endpoint can only ever stop the
+robot, never move it, which is why it is the one piece of robot authority this
+package is allowed to take. It exists because the tablet is not always
+connected, and the alternative was a second terminal window nobody watches.
+
+Two buttons on the page, and they are not the same button.
+
+  End recording  stops capturing and writes the report. It is what Ctrl-C does
+                 in a terminal. It does nothing to the robot.
+  STOP           cuts motor power, and only appears once this console holds an
+                 E-stop. While it does, closing this window also stops the
+                 robot, because the endpoint stops answering.
 """
 
 from __future__ import annotations
@@ -31,8 +42,13 @@ from urllib.parse import urlsplit
 import webbrowser
 
 from .bringup import Watch
+from .estop_hold import EstopHold, EstopHoldError
 
 WEB = Path(__file__).parent / "web"
+# About this many columns of temperatures go to the page for the readout. Finer
+# than a pointer resolves over a panel, coarser than the sensor, small enough
+# to fetch once a frame.
+READING_GRID_WIDTH = 160
 # A run is long; the browser polls slowly and the numbers still look live.
 POLL_HINT_MS = 700
 # The live point cloud is a sketch of the room, not the map. These keep it one.
@@ -177,6 +193,8 @@ class RunState:
             self.findings = 0
             self.hottest = None
             self.sightings = 0
+            self.unplaced = {}
+            self.mispointed = 0
             self.route_points = []
             self.finding_marks = []
             # The walk's surfaces, thinned hard. This is a live view, not the
@@ -223,6 +241,8 @@ class RunState:
                 "findings": self.findings,
                 "hottest": self.hottest,
                 "sightings": self.sightings,
+                "unplaced": dict(self.unplaced),
+                "mispointed": self.mispointed,
                 "units": self.units,
                 "route": list(self.route_points),
                 "marks": list(self.finding_marks),
@@ -338,17 +358,55 @@ class ConsoleWatch(Watch):
                 self.state.cloud = self.state.cloud[::2]
 
     def findings(self, run) -> None:
+        """The whole finding record, not a count and a dot.
+
+        The page had the number of findings and a mark on the map for each, so
+        it could say how many and roughly where and nothing about what: not the
+        difference, not the address you would walk to, not how many frames
+        agreed, not why one was set aside. All of that is already on the
+        finding and on `run.finding_routes`. It only had nowhere to go.
+
+        Anything a partial run has not worked out yet is left out of the dict
+        rather than sent as a zero, because the page draws what it is given and
+        a zero would read as a measurement.
+        """
+        routes = getattr(run, "finding_routes", {}) or {}
         marks = []
         for number, finding in enumerate(sorted(run.findings, key=lambda f: f.finding_id), 1):
             centre = getattr(finding, "position", None)
             if centre is None or len(centre) < 2:
                 continue
-            marks.append({"n": number,
-                          "x": round(float(centre[0]), 3),
-                          "y": round(float(centre[1]), 3),
-                          "delta": round(float(finding.peak_delta), 1),
-                          "reported": bool(finding.reported)})
+            mark = {"n": number,
+                    "x": round(float(centre[0]), 3),
+                    "y": round(float(centre[1]), 3),
+                    "delta": round(float(finding.peak_delta), 1),
+                    "reported": bool(finding.reported)}
+            where = routes.get(finding.finding_id)
+            if where is not None:
+                mark["where"] = where.describe()
+            for key, value in (("height_m", getattr(finding, "height_m", None)),
+                               ("sigma_m", getattr(finding, "position_sigma_m", None)),
+                               ("range_m", getattr(finding, "closest_range_m", None)),
+                               ("spread_m", getattr(finding, "viewpoint_spread_m", None))):
+                if isinstance(value, (int, float)):
+                    mark[key] = round(float(value), 3)
+            sightings = getattr(finding, "sightings", None)
+            if isinstance(sightings, int):
+                mark["sightings"] = sightings
+            if not finding.reported:
+                mark["set_aside"] = finding.suppressed_short or finding.suppressed or ""
+                mark["why"] = finding.suppressed_note or ""
+            marks.append(mark)
+        # Hot regions the run saw and could not place, counted by the reason.
+        # These are the gap between "the detector fired" and "a finding came
+        # out", and the only record of them was a file nobody opens mid-run.
+        # The run counts them for its own summary already, so this takes that
+        # rather than counting them a second way that could disagree with it.
+        unplaced = dict(getattr(run, "unplaced_reasons", None) or {})
+
         with self.state.lock:
+            self.state.unplaced = unplaced
+            self.state.mispointed = int(getattr(run, "mispointed_frames", 0) or 0)
             self.state.findings = len(run.findings)
             self.state.sightings = run.frame_detections
             self.state.units = run.units
@@ -408,6 +466,54 @@ def render_view(frame, kind: str) -> bytes | None:
     return None
 
 
+def frame_readings(frame, delta_c: float | None = None) -> dict:
+    """The frame's own numbers, thinned enough to send and to point at.
+
+    A false-colour JPEG carries no temperatures. The ramp is not invertible
+    once it has been written to a lossy image, and the low and high it was
+    scaled against are not in the file either, so a page that has only the
+    picture cannot say what anything reads. The numbers travel separately.
+
+    Both the reading and the local background go, because the difference
+    between them is the only quantity this system claims: the payload's
+    absolute offset is uncalibrated and a hot pocket lifts a whole frame at
+    once, while a difference inside one frame survives both. The absolute
+    figure is sent too, for the page to show beside it with that said.
+
+    The grid is thinned to about 160 across, which is finer than a pointer
+    resolves over a panel this size and keeps the payload small enough to
+    fetch once per frame.
+    """
+    import numpy as np
+    from .detect import DetectorConfig, background_map
+
+    values = np.asarray(frame.thermal.values, dtype=float)
+    height, width = values.shape
+    config = DetectorConfig()
+    if delta_c:
+        from dataclasses import replace
+        config = replace(config, delta_celsius=float(delta_c))
+    background, _coarse = background_map(values, config.scaled_for(frame.thermal))
+
+    step = max(1, int(np.ceil(width / READING_GRID_WIDTH)))
+    thinned = values[::step, ::step]
+    base = background[::step, ::step]
+    low, high = float(np.percentile(values, 1)), float(np.percentile(values, 99))
+    return {
+        "frame_id": frame.frame_id,
+        "units": frame.thermal.units,
+        "width": int(thinned.shape[1]),
+        "height": int(thinned.shape[0]),
+        "full_width": int(width),
+        "full_height": int(height),
+        "low": round(low, 2),
+        "high": round(max(high, low + 1e-3), 2),
+        "threshold": round(float(config.threshold(frame.thermal.units)), 2),
+        "values": [round(float(v), 1) for v in thinned.ravel()],
+        "background": [round(float(v), 1) for v in base.ravel()],
+    }
+
+
 class Console:
     """One run at a time, started and stopped from the page."""
 
@@ -417,6 +523,13 @@ class Console:
         self.runs = Path(runs_dir) if runs_dir else Path("runs")
         self.thread = None
         self.guard = threading.Lock()
+        # The console can hold an E-stop, and holds none until asked. Taking one
+        # at startup would put this window into the safety chain of a robot
+        # nobody has said they are driving yet, and quitting it would then stop
+        # a robot somebody else was using.
+        self.estop = EstopHold()
+        self.estop_thread = None
+        self.estop_pending = False
         # Beside the runs rather than in the project: it is this machine's
         # preference, not something to commit. Never holds a password.
         self.settings_path = self.runs / ".console-settings.json"
@@ -463,6 +576,57 @@ class Console:
         with self.state.lock:
             if self.state.running:
                 self.state.stop_requested = True
+
+    # -- the E-stop -----------------------------------------------------------
+
+    def hold_estop(self, host: str, user: str) -> dict:
+        """Register this console as an E-stop endpoint, in the background.
+
+        Logging in and agreeing a configuration with the robot takes seconds,
+        and the page must stay answerable throughout: a page that freezes while
+        acquiring an E-stop is the opposite of the point.
+        """
+        with self.guard:
+            if self.estop.attached or self.estop_pending:
+                return self.estop_snapshot()
+            self.estop_pending = True
+            self.estop.error = ""
+            self.estop_thread = threading.Thread(
+                target=self._hold_estop, args=(host, user),
+                name="thermal-console-estop", daemon=True)
+            self.estop_thread.start()
+        return self.estop_snapshot()
+
+    def _hold_estop(self, host: str, user: str) -> None:
+        try:
+            from bosdyn.client import create_standard_sdk
+            from scope.robot_login import saved_password
+
+            password = saved_password(user)
+            if password is None:
+                raise EstopHoldError(
+                    "No saved password for Spot. Run the launcher once so it can be "
+                    "stored in the Keychain, then ask for the E-stop again.")
+            robot = create_standard_sdk("harvard-tunnels-estop").create_robot(host)
+            robot.authenticate(user, password)
+            robot.time_sync.wait_for_sync()
+            self.estop.attach(robot)
+        except Exception as exc:                       # noqa: BLE001 - shown on the page
+            self.estop.error = (str(exc) if isinstance(exc, EstopHoldError)
+                                else f"{type(exc).__name__}: {exc}")
+        finally:
+            with self.guard:
+                self.estop_pending = False
+
+    def estop_snapshot(self) -> dict:
+        with self.guard:
+            pending = self.estop_pending
+        return {**self.estop.snapshot(), "acquiring": pending}
+
+    def release_estop(self) -> dict:
+        """Deregister, so quitting this window stops meaning 'stop the robot'."""
+        self.estop.close()
+        return self.estop_snapshot()
 
     def _run(self, settings: Settings, output: Path) -> None:
         watch = ConsoleWatch(self.state)
@@ -630,6 +794,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.console.state.snapshot())
         if path == "/api/settings":
             return self._json(200, {"saved": self.console.remembered()})
+        if path == "/api/estop":
+            return self._json(200, self.console.estop_snapshot())
         if path == "/api/cloud":
             # Fetched only while the panel is open, and separately from the
             # state poll, because it is much the largest thing served here.
@@ -643,6 +809,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"points": built or sketch, "route": route,
                                     "built": bool(built),
                                     "map": livemap.snapshot() if livemap else None})
+        if path == "/api/frame/values":
+            # Fetched once per frame, and only while the thermal panel is on
+            # screen. Rendering it costs a background estimate over the frame,
+            # which is the same work the detector does and is not worth doing
+            # for a frame nobody is pointing at.
+            with self.console.state.lock:
+                frame = self.console.state.frame
+                settings = self.console.state.settings
+            if frame is None:
+                return self._json(404, {"error": "No frame yet"})
+            try:
+                return self._json(200, frame_readings(
+                    frame, getattr(settings, "delta", None)))
+            except Exception as exc:       # noqa: BLE001 - a readout never stops a run
+                return self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
         if path.startswith("/api/view/"):
             kind = path.rsplit("/", 1)[-1].removesuffix(".jpg")
             if kind not in ("visual", "thermal", "overlay", "depth"):
@@ -703,6 +884,23 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/settings":
                 self.console.remember(Settings.from_request(data))
                 return self._json(200, {"saved": self.console.remembered()})
+            # The E-stop routes. `stop` is deliberately the simplest path in
+            # this file: no arguments to get wrong, no state to be in, and it
+            # answers the same way whether or not anything is held, because the
+            # page must never leave somebody pressing a button that silently
+            # does nothing.
+            if path == "/api/estop/stop":
+                return self._json(200, {**self.console.estop_snapshot(),
+                                        "sent": self.console.estop.stop()})
+            if path == "/api/estop/allow":
+                return self._json(200, {**self.console.estop_snapshot(),
+                                        "sent": self.console.estop.allow()})
+            if path == "/api/estop/hold":
+                host = str(data.get("host") or "192.168.80.3")[:64]
+                user = str(data.get("user") or "user")[:64]
+                return self._json(200, self.console.hold_estop(host, user))
+            if path == "/api/estop/release":
+                return self._json(200, self.console.release_estop())
         except ValueError as exc:
             return self._json(409, {"error": str(exc)})
         return self._json(404, {"error": "Not found"})
@@ -718,10 +916,16 @@ def make_server(port: int = 0, runs_dir: Path | None = None) -> ThreadingHTTPSer
 def run_console(args) -> int:
     server = make_server(port=args.port, runs_dir=getattr(args, "runs_dir", None))
     url = f"http://127.0.0.1:{server.server_port}/"
-    print("Thermal console, reading only. No lease, no E-stop, no movement commands.")
-    print("  Power on and stand the robot from the tablet. You drive; this watches.")
+    print("Thermal console. It records and it can hold an E-stop. It takes no lease")
+    print("and sends no movement command, so it never moves the robot.")
+    print("  Power on and stand the robot from the tablet, or from the operator")
+    print("  console. You drive; this watches.")
     print(f"\n  {url}\n")
-    print("  Ctrl-C here closes the console. It does not stop the robot.")
+    print("  Ctrl-C here closes the console. Whether that stops the robot depends on")
+    print("  one thing, and the page says which at the top:")
+    print("    not holding an E-stop  closing this changes nothing for the robot.")
+    print("    holding an E-stop      closing this stops the robot, because the")
+    print("                           endpoint stops answering and Spot cuts power.")
     if not getattr(args, "no_browser", False):
         threading.Timer(0.3, lambda: webbrowser.open(url)).start()
     try:
@@ -730,5 +934,10 @@ def run_console(args) -> int:
         pass
     finally:
         server.console.stop()
+        # Deregister rather than just exiting. Walking away from a registered
+        # endpoint stops the robot too, by timeout, but it stops it several
+        # seconds later and for a reason nobody watching can see. Quitting the
+        # console on purpose should not look like a fault.
+        server.console.estop.close()
         server.server_close()
     return 0
