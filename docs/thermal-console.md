@@ -174,6 +174,13 @@ arrives under the same banner.
 
 ## What it shows
 
+Across the top, in a strip rather than a panel: the one control that starts
+and ends the recording, the keys that move the robot on the entry point that
+can move it, the numbers below, and the control that stops Spot. None of it
+can be dragged elsewhere or hidden, which is the point — the rest of the page
+is a board whose panels can be, and the control that cuts motor power may not
+be something a saved arrangement puts out of reach.
+
 Live, while a run is going:
 
 | | Where it comes from |
@@ -185,15 +192,26 @@ Live, while a run is going:
 | findings so far | what `--chunk` already computes every few captures |
 | the checklist | each `Stage`, with `ok`, `FAIL` or `--` as the transcript prints it |
 
-The camera area shows the visual frame, the thermal frame, and the two overlaid
-through `thermal.viewer.thermal_over_visual`. It is collapsed by default and
-folds away, because it is the part that would otherwise take the whole page and
-it is not where the answer is.
+Below the strip, two halves. On the left, where things are: the room in 3D
+over the plan view and the list of places. Those three are one question asked
+three ways and are linked, so a row picked in the list is a mark on both maps.
+On the right, what the robot sees over the record of what was written.
 
-The map is a plan view drawn in the browser from the route and the findings:
-the walk as a line, findings as numbered marks. It is deliberately less than
-Rerun. Rerun stays — the run writes `inspection.rrd` as before and the page
-links to it as the full view.
+The camera area shows the visual frame, the thermal frame, the depth frame and
+the first two overlaid through `thermal.viewer.thermal_over_visual`. One is
+drawn large and the others sit under it as thumbnails; clicking a thumbnail
+makes it the large one. Pointing at the thermal frame reads out how far that
+spot sits above the surface around it, which the picture alone cannot say: a
+false-colour JPEG carries no temperatures, so the numbers are fetched
+separately.
+
+Both maps are drawn in the browser. The plan view comes from the route and the
+findings — the walk as a line, findings as numbered marks. The 3D view comes
+from the voxel map built while walking, coloured by how far above its local
+surroundings the thermal camera read each surface, with a scale in the corner
+saying what the colours are worth. Both are deliberately less than Rerun.
+Rerun stays — the run writes `inspection.rrd` as before and the page links to
+it as the full view.
 
 ## What is not in it
 

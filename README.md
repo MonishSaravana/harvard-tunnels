@@ -40,13 +40,17 @@ Three things it deliberately does not do:
 
 ## What it looks like
 
-The console. Pick where you are, press one button, watch it run. Everything the robot sees, the
-live numbers, the map, and every place it found, on one screen without scrolling. Point at the
-thermal frame and it reads out how far that spot sits above the surface around it. The room fills
-in as you walk: grey where a surface was mapped, lit where the thermal camera read one above its
-own surroundings.
+The console. Pick where you are, press one button, watch it run. One strip across the top holds
+the control that starts and ends the recording, the numbers worth watching, and &mdash; once the
+console is holding an E-stop &mdash; the control that stops Spot. Everything the robot sees and
+everything it found is under it, on one screen without scrolling. Point at the thermal frame and
+it reads out how far that spot sits above the surface around it. The room fills in as you walk:
+grey where a surface was mapped, lit where the thermal camera read one above its own surroundings.
 
-![The console after an offline demo run: four camera views, a histogram of the frame, the 3D map with its warm patches lit, and a list of nine findings](docs/images/console.jpg)
+Panels can be dragged, resized and hidden, and the arrangement is remembered. The strip cannot,
+which is the point.
+
+![The console after an offline demo run: the run strip, the room in 3D over a plan view and a list of nine findings, and one camera view large over the other three](docs/images/console.jpg)
 
 One thermal frame, exactly as the program writes it. Colour is temperature, the bar beside it
 carries the degrees, and the ring marks the hottest point with its reading. Nothing in it is
