@@ -192,5 +192,84 @@ class ScoringTests(unittest.TestCase):
         self.assertGreaterEqual(low.recall, high.recall)
 
 
+class ContrastLimitTests(unittest.TestCase):
+    """What a local-contrast detector cannot see, measured rather than argued.
+
+    The background is a low quantile over a 3x3 window of tile medians. A warm
+    area smaller than that window sits against cool neighbours and reads at
+    its full difference. One larger than the window becomes its own background
+    in the middle: the edge still fires and the region is still found, but the
+    inside of it reads as nothing, so what is reported is a band around the
+    warm thing rather than the warm thing.
+
+    That matters now that the page puts a size in metres on each finding. The
+    size of a band is not the size of what it surrounds.
+
+    This is the cost of measuring difference instead of temperature, and it is
+    the right trade for a sensor whose absolute reading is uncalibrated — a
+    warm pocket lifts a whole frame at once and a fixed threshold would fire
+    on all of it. Pinned here so that changing the tile grid cannot quietly
+    change what the detector can see.
+    """
+
+    def window_px(self, config, shape):
+        """The 3x3 tile window, in pixels, for this frame."""
+        height, width = shape
+        return (config.neighbourhood * (height // config.tile_rows),
+                config.neighbourhood * (width // config.tile_cols))
+
+    def square(self, side, width=640, height=512, delta=25.0):
+        values = np.full((height, width), 20.0, dtype=np.float64)
+        top, left = (height - side) // 2, (width - side) // 2
+        values[top:top + side, left:left + side] += delta
+        return values, (top, left)
+
+    def test_a_patch_smaller_than_the_window_reads_at_its_full_difference(self):
+        config = DetectorConfig()
+        values, (top, left) = self.square(120)
+        background, _ = background_map(values, config)
+        inside = (values - background)[top:top + 120, left:left + 120]
+        self.assertGreater(inside.min(), config.delta_celsius,
+                           "a small warm patch did not read as warm throughout")
+
+    def test_a_patch_larger_than_the_window_hollows_out(self):
+        """The edge fires, the middle does not, and the region is still found.
+
+        The claim is specifically about the middle: it is not that the thing
+        is missed, which would be easy to notice, but that it is reported as
+        its own outline, which is not.
+        """
+        config = DetectorConfig()
+        values, _ = self.square(400)
+        rows, cols = self.window_px(config, values.shape)
+        self.assertGreater(400, max(rows, cols), "the fixture is not large enough")
+
+        background, _ = background_map(values, config)
+        delta = values - background
+        middle = delta[246:266, 310:330]
+        self.assertLess(middle.max(), config.delta_celsius,
+                        "the middle of a large warm area still read as warm")
+
+        found = detect_hot_regions(make_frame(values), config)
+        self.assertTrue(found.regions, "a large warm area was missed entirely")
+        reported = sum(region.area_px for region in found.regions)
+        self.assertLess(reported, 400 * 400,
+                        "the whole patch was reported, so it did not hollow out")
+
+    def test_the_limit_tracks_the_tile_grid_rather_than_a_fixed_size(self):
+        """Coarser tiles see larger things; finer tiles see smaller ones.
+
+        Which is the knob to reach for if a run is full of warm walls, and
+        the reason the limit is derived here instead of written down as a
+        number that would rot the first time the grid changed.
+        """
+        coarse = replace(DetectorConfig(), tile_rows=3, tile_cols=4)
+        values, (top, left) = self.square(400)
+        background, _ = background_map(values, coarse)
+        inside = (values - background)[top:top + 400, left:left + 400]
+        self.assertGreater(inside.min(), coarse.delta_celsius,
+                           "a coarser grid did not widen what can be seen whole")
+
+
 if __name__ == "__main__":
     unittest.main()

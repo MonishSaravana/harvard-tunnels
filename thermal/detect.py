@@ -19,6 +19,25 @@ toward itself and hides itself. It works in three steps:
 `detect_absolute` is here as the comparison, not as an alternative: it is the
 fixed-threshold detector the design argues against, kept so the argument can be
 scored instead of asserted.
+
+What this cannot see, measured on a 640x512 frame and pinned in
+`tests/test_thermal_detect.py`:
+
+- **Anything smaller than `min_area_px`**, however hot it is. Forty pixels at
+  the payload's 69-degree field of view is about 1.4 cm across at a metre,
+  2.7 cm at two and 6.8 cm at five. The floor is geometric, not thermal.
+- **The middle of a warm area wider than the 3x3 tile window**, which is
+  255x240 px on that frame, or roughly 0.9 m across at two metres. Past that
+  size a region becomes its own background: the edge still fires and the
+  region is still found, but what is reported is a band around the warm thing
+  rather than the warm thing, and its measured size is the band's. Coarser
+  tiles widen that limit and lose fine structure; it is the knob to reach for
+  in a tunnel of warm walls.
+
+Neither is a bug to be fixed here. They are what measuring difference instead
+of temperature costs, and that trade is the right one for a sensor whose
+absolute reading is uncalibrated: a warm pocket lifts a whole frame at once
+and a fixed threshold fires on all of it.
 """
 
 from dataclasses import dataclass, field
