@@ -349,6 +349,7 @@ function applyMapMode() {
   $('map').hidden = cloud;
   $('cloud').hidden = !cloud;
   $('cloud-count').hidden = !cloud;
+  $('cloud-note').hidden = !cloud;
   $('map-note').hidden = cloud;
   if (cloud) drawCloud();
 }
@@ -390,9 +391,9 @@ async function drawCloud() {
   if (cloudBusy) return;
   cloudBusy = true;
   try {
-    const { points, route, map } = await api('/api/cloud');
+    const { points, route, map, heat } = await api('/api/cloud');
     lastMapNote = (map && map.note) || '';
-    paintCloud(points || [], route || []);
+    paintCloud(points || [], route || [], heat || null);
   } catch (error) {
     /* Nothing to draw; the state poll reports a console that has stopped. */
   } finally {
@@ -400,7 +401,23 @@ async function drawCloud() {
   }
 }
 
-function paintCloud(points, route) {
+/* Where warmth starts showing and where it is at full colour, both as a
+ * fraction of the detector's own threshold.
+ *
+ * These were set by looking rather than by taste. At a fifth of the threshold
+ * a quarter of the classroom's points carried some colour and the room read
+ * as uniformly pink, which says nothing: an ordinary wall is a degree warmer
+ * in places. At half, it is about one point in fifteen, and the picture is a
+ * grey room with the warm things lit — which is what the run's own still
+ * does, where only voxels a detection actually touched are drawn in colour.
+ *
+ * Half the threshold is also a defensible place to start showing something:
+ * it is halfway to being reported, and full colour arrives exactly where the
+ * detector would call it a hot region. */
+const WARM_FLOOR = 0.5;
+const WARM_MIX = 1.0;
+
+function paintCloud(points, route, heat) {
   const canvas = $('cloud');
   const context = canvas.getContext('2d');
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -490,21 +507,61 @@ function paintCloud(points, route) {
     context.stroke();
   }
 
-  // Surfaces, drawn far-to-near and coloured by height rather than by what the
-  // colour camera saw. Height is the cue that makes a room look like a room;
-  // RGB at this point density is noise wearing the colours of furniture.
+  // Surfaces. Each point carries how far above its local surroundings the
+  // thermal camera read it, and that is what decides its colour; height does
+  // the work only where the IR camera never looked, so unmeasured structure
+  // still reads as structure rather than as cold.
+  //
+  // Most of a room is unremarkable, and painting all of it in hot colours
+  // says nothing, so the ramp stays grey until WARM_FLOOR and reaches full
+  // colour at WARM_MIX. What is left is a grey room with the warm things lit.
   const zs = points.map((p) => p[2]);
   const lowZ = Math.min(...zs), highZ = Math.max(...zs);
   const spanZ = Math.max(highZ - lowZ, 0.4);
   const screen = points.map((p) => at(p[0], p[1], p[2]));
   const order = points.map((_, index) => index)
     .sort((a, b) => screen[b][1] - screen[a][1]);
-  const size = Math.max(1.2, Math.min(2.6, 120 / Math.sqrt(points.length)));
+  // How far apart the points land on this canvas, not how many there are: the
+  // panel can be dragged from a third of a column to most of the window, and a
+  // size fixed to the count left a large panel looking like dust.
+  const spread = Math.sqrt((width * height) / points.length);
+  const size = Math.max(1.2, Math.min(3.0, spread * 0.45));
+  const threshold = heat && heat.threshold > 0 ? heat.threshold : 0;
+  const ceiling = heat && heat.span > threshold ? heat.span / threshold : 1;
+  const hot = [];
   for (const index of order) {
-    const share = (points[index][2] - lowZ) / spanZ;
-    const tone = Math.round(70 + share * 115);
-    context.fillStyle = `rgba(${Math.round(tone * 0.82)}, ${Math.round(tone * 0.86)}, ${tone}, 0.72)`;
+    const grey = Math.round(70 + ((points[index][2] - lowZ) / spanZ) * 115);
+    let tint = [Math.round(grey * 0.82), Math.round(grey * 0.86), grey];
+    let alpha = 0.72;
+    const delta = points[index][3];
+    if (threshold && typeof delta === 'number') {
+      const share = delta / threshold;
+      if (share >= WARM_FLOOR) {
+        const place = share <= 1
+          ? 0.45 + 0.33 * ((share - WARM_FLOOR) / (1 - WARM_FLOOR))
+          : 0.78 + 0.22 * Math.min((share - 1) / Math.max(ceiling - 1, 0.001), 1);
+        // 0.45 is where inferno stops being a dark purple that disappears
+        // into this background; below it the coolest warm point would read as
+        // a hole rather than as warmth.
+        const weight = Math.min((share - WARM_FLOOR) / (WARM_MIX - WARM_FLOOR), 1);
+        const lit = infernoRgb(place);
+        tint = tint.map((v, k) => Math.round(v + (lit[k] - v) * weight));
+        alpha = 0.72 + 0.28 * weight;
+        if (share >= 1) hot.push([index, place]);
+      }
+    }
+    context.fillStyle = `rgba(${tint[0]}, ${tint[1]}, ${tint[2]}, ${alpha})`;
     context.fillRect(screen[index][0], screen[index][1], size, size);
+  }
+  // Anything over the threshold again, on top and a little larger. In a
+  // three-quarter view a hot surface is often the far side of something, and
+  // the near grey points drawn after it would otherwise bury the one thing
+  // the panel exists to show.
+  for (const [index, place] of hot) {
+    const lit = infernoRgb(place);
+    context.fillStyle = `rgba(${lit[0]}, ${lit[1]}, ${lit[2]}, 0.95)`;
+    context.fillRect(screen[index][0] - 0.5, screen[index][1] - 0.5,
+                     size + 1.4, size + 1.4);
   }
 
   // The walk, at the floor, where the robot stood.
@@ -560,6 +617,47 @@ function paintCloud(points, route) {
   }
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
+
+  // A colour that cannot be read is decoration. The strip says what the warm
+  // colours are worth, in the units the frame was measured in, with a tick at
+  // the threshold the detector is actually using. Everything past the right
+  // edge is drawn at the right edge, and the label says so.
+  if (threshold) {
+    const unit = heat.units === 'celsius' ? ' \u00b0C' : '';
+    const strip = Math.min(116, Math.max(72, width * 0.3));
+    const left = width - strip - 12;
+    const top = height - 26;
+    // Over a dark room the strip is legible; over a bright patch of it the
+    // labels are not. The backing costs nothing and the panel is small.
+    context.fillStyle = 'rgba(10, 7, 20, 0.72)';
+    context.fillRect(left - 6, top - 15, strip + 12, 36);
+    for (let step = 0; step <= strip; step += 1) {
+      const share = (step / strip) * ceiling;
+      const place = share <= 1
+        ? 0.45 + 0.33 * Math.max((share - WARM_FLOOR) / (1 - WARM_FLOOR), 0)
+        : 0.78 + 0.22 * Math.min((share - 1) / Math.max(ceiling - 1, 0.001), 1);
+      const lit = share < WARM_FLOOR ? [116, 122, 142] : infernoRgb(place);
+      context.fillStyle = `rgb(${lit[0]}, ${lit[1]}, ${lit[2]})`;
+      context.fillRect(left + step, top, 1.4, 7);
+    }
+    const tick = left + strip / ceiling;
+    context.strokeStyle = 'rgba(240, 236, 250, 0.9)';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(tick, top - 2);
+    context.lineTo(tick, top + 9);
+    context.stroke();
+    context.fillStyle = 'rgba(154, 144, 178, 0.95)';
+    context.font = '9px ui-monospace, Menlo, monospace';
+    context.textAlign = 'right';
+    context.fillText('above its surroundings', left + strip, top - 5);
+    context.fillText(`\u2265${heat.span}${unit}`, left + strip, top + 17);
+    context.textAlign = 'left';
+    context.fillText('0', left, top + 17);
+    context.textAlign = 'center';
+    context.fillText(`${threshold}${unit}`, tick, top + 17);
+    context.textAlign = 'left';
+  }
 
   // A metre, so a distance can be read off rather than guessed at.
   const bar = Math.abs(at(1, 0, 0)[0] - at(0, 0, 0)[0]);
@@ -739,12 +837,16 @@ let lastState = null;
 const RAMP = [[0, 0, 4], [27, 12, 65], [74, 12, 107], [120, 28, 109], [165, 44, 96],
               [207, 68, 70], [237, 105, 37], [251, 155, 6], [247, 209, 61], [252, 255, 164]];
 
-function inferno(t) {
+function infernoRgb(t) {
   const u = Math.min(Math.max(t, 0), 1) * (RAMP.length - 1);
   const i = Math.min(Math.floor(u), RAMP.length - 2);
   const f = u - i;
   const a = RAMP[i], b = RAMP[i + 1];
-  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`;
+  return a.map((v, k) => Math.round(v + (b[k] - v) * f));
+}
+
+function inferno(t) {
+  return `rgb(${infernoRgb(t).join(',')})`;
 }
 
 function unitWord(state) {
