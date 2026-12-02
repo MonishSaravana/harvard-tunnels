@@ -120,6 +120,47 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(watch.stopping())
 
 
+class SketchTests(unittest.TestCase):
+    """The points drawn before the integrated map has caught up.
+
+    They are a different piece of code from the live map's, reaching the same
+    panel, and the panel must not change character when one hands over to the
+    other. So they carry the same four numbers and mean the same thing by
+    them: here the encoding is exact, because there is no voxel averaging to
+    divide back out.
+    """
+
+    def frame(self):
+        from thermal.scene import classroom_scene
+        return next(iter(classroom_scene()))
+
+    def test_a_sketch_point_carries_a_position_and_a_temperature(self):
+        state = RunState()
+        state.reset(Settings(), Path("runs/x"))
+        ConsoleWatch(state)._add_to_cloud(self.frame())
+        with state.lock:
+            cloud, scale = list(state.cloud), state.cloud_heat
+        self.assertTrue(cloud, "the sketch produced no points")
+        self.assertTrue(all(len(point) == 4 for point in cloud))
+        self.assertEqual(scale["units"], "celsius")
+        self.assertGreater(scale["span"], scale["threshold"])
+
+    def test_the_sketch_finds_the_warm_things_the_findings_list_reports(self):
+        """Not a claim about placement, which the pipeline tests cover. A
+        claim that the colour on the panel comes from the same measurement
+        the numbers beside it do."""
+        state = RunState()
+        state.reset(Settings(), Path("runs/x"))
+        ConsoleWatch(state)._add_to_cloud(self.frame())
+        with state.lock:
+            cloud, scale = list(state.cloud), state.cloud_heat
+        hot = [point for point in cloud
+               if point[3] is not None and point[3] >= scale["threshold"]]
+        self.assertTrue(hot, "nothing in a frame with four warm targets read warm")
+        self.assertLess(len(hot), len(cloud) * 0.5,
+                        "half the room read as hot, so the difference is not local")
+
+
 class WrittenRecordTests(unittest.TestCase):
     """A watched run must write the same folder an unwatched one writes.
 

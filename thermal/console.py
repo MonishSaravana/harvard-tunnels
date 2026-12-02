@@ -206,7 +206,11 @@ class RunState:
             if getattr(self, "livemap", None) is not None:
                 self.livemap.close()
             from .livemap import LiveMap
-            self.livemap = LiveMap()
+            self.livemap = LiveMap(delta=getattr(settings, "delta", None)
+                                   if settings else None)
+            # What the numbers on the sketch's points mean, until the built
+            # map takes over and answers for itself.
+            self.cloud_heat = None
             self.units = "celsius"
             self.frame = None
             self.frame_id = ""
@@ -332,25 +336,49 @@ class ConsoleWatch(Watch):
         Every frame contributes a few hundred points at most and the total is
         capped, so the browser is drawing a sketch of the room rather than the
         map. The map itself is the pipeline's, and is written to the recording.
+
+        Each point carries how far above its local background the thermal
+        camera read it, by the same encoding the built map uses, so the two
+        sources draw identically and the picture does not change character
+        when the worker catches up. Here the encoding is exact: there is no
+        voxel averaging to divide back out.
         """
         if frame.rgbd is None:
             return
         try:
             import numpy as np
             from scope.data import camera_to_world, project_depth
-            points, colours, _z = project_depth(frame.rgbd, stride=CLOUD_STRIDE)
+            from .livemap import HEAT_SPAN_FACTOR, heat_rgbd, heat_span, read_heat
+            with self.state.lock:
+                settings = self.state.settings
+            span = heat_span(frame.thermal.units,
+                             getattr(settings, "delta", None) if settings else None)
+            carried = heat_rgbd(frame.rgbd, frame.thermal, span)
+            points, colours, _z = project_depth(carried or frame.rgbd,
+                                                stride=CLOUD_STRIDE)
             if not len(points):
                 return
             if len(points) > CLOUD_PER_FRAME:
                 keep = np.linspace(0, len(points) - 1, CLOUD_PER_FRAME).astype(int)
                 points, colours = points[keep], colours[keep]
             world = camera_to_world(points, frame.rgbd.T_world_camera)
-            fresh = [[round(float(x), 2), round(float(y), 2), round(float(z), 2),
-                      int(r), int(g), int(b)]
-                     for (x, y, z), (r, g, b) in zip(world, colours)]
+            if carried is None:
+                fresh = [[round(float(x), 2), round(float(y), 2), round(float(z), 2),
+                          None] for x, y, z in world]
+                scale = None
+            else:
+                fresh = []
+                for (x, y, z), (red, green, _b) in zip(world, colours):
+                    heat = read_heat(red, green, span)
+                    fresh.append([round(float(x), 2), round(float(y), 2),
+                                  round(float(z), 2),
+                                  None if heat is None else round(heat, 2)])
+                scale = {"units": frame.thermal.units, "span": round(span, 2),
+                         "threshold": round(span / HEAT_SPAN_FACTOR, 2)}
         except Exception:                      # noqa: BLE001 - a sketch never stops a run
             return
         with self.state.lock:
+            self.state.cloud_heat = scale
             self.state.cloud.extend(fresh)
             if len(self.state.cloud) > CLOUD_MAX:
                 # Thin the whole thing rather than dropping the start, so the
@@ -802,12 +830,17 @@ class Handler(BaseHTTPRequestHandler):
             with self.console.state.lock:
                 livemap = self.console.state.livemap
                 sketch = list(self.console.state.cloud)
+                sketch_heat = self.console.state.cloud_heat
                 route = list(self.console.state.route_points)
             # The integrated map when there is one, the raw sketch until then,
             # so the panel is never empty while the first frames are processing.
             built = livemap.cloud() if livemap else []
+            # The scale belongs to whichever of the two is being sent, because
+            # the map freezes its range at its first frame and the sketch does
+            # not. Sending the wrong one would mislabel every colour.
+            heat = (livemap.heat_scale() if built and livemap else sketch_heat)
             return self._json(200, {"points": built or sketch, "route": route,
-                                    "built": bool(built),
+                                    "built": bool(built), "heat": heat,
                                     "map": livemap.snapshot() if livemap else None})
         if path == "/api/frame/values":
             # Fetched once per frame, and only while the thermal panel is on
