@@ -406,7 +406,13 @@ function paintCloud(points, route) {
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   const width = canvas.clientWidth || 560;
   const height = canvas.clientHeight || 360;
-  if (canvas.width !== Math.round(width * ratio)) {
+  // Both dimensions, not just the width. The panel can be dragged taller or
+  // shorter without changing its width, and a backing store left at the old
+  // height keeps whatever was drawn below the new one: clearing only covers
+  // the logical page, so the previous render's scale bar and legend stayed on
+  // screen underneath the current ones.
+  if (canvas.width !== Math.round(width * ratio)
+      || canvas.height !== Math.round(height * ratio)) {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
   }
