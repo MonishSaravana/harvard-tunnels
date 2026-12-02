@@ -342,11 +342,55 @@ class BringUpTests(unittest.TestCase):
 
     def test_chunks_report_what_is_found_while_the_run_is_still_going(self):
         """Half a minute of walking with nothing on screen is half a minute of
-        not knowing whether any of this works, and the frames already know."""
-        folder, _ = self._run(extra=["--frames", "6", "--chunk", "2"], expect=0)
+        not knowing whether any of this works, and the frames already know.
+
+        Captured at 0.8 s a frame rather than as fast as the stubs will go,
+        because the check runs on its own thread now and a run that finishes
+        before the first pass does would say nothing — which is honest, and
+        not what this is here to pin. A pass over two of these frames takes
+        about 0.9 s, so the first one has a second of margin.
+        """
+        folder, _ = self._run(extra=["--frames", "4", "--chunk", "2",
+                                     "--period", "0.8"], expect=0)
         console = self._console(folder)
         self.assertIn("checking what has been found every 2 frames", console)
+        self.assertIn("on its own thread, so capture never waits for it", console)
         self.assertIn("so far:", console)
+
+    def test_a_slow_check_does_not_hold_up_the_next_capture(self):
+        """The reason the check is on a worker at all.
+
+        A pass used to happen between one frame and the next, so its whole
+        length was the robot standing still, and it grew with the run. Here
+        the gaps between captures are measured directly: on the capture loop
+        the one at the chunk boundary would be a second wide.
+        """
+        import time
+        from thermal import pipeline
+
+        slow = pipeline.inspect_frames
+
+        def wait_first(*args, **options):
+            time.sleep(1.0)
+            return slow(*args, **options)
+
+        stamps = []
+        source = _source()
+        capture = source.run
+
+        def timed(max_frames, min_period_s, on_frame):
+            def note(frame):
+                stamps.append(time.monotonic())
+                return on_frame(frame)
+            return capture(max_frames=max_frames, min_period_s=min_period_s,
+                           on_frame=note)
+
+        source.run = timed
+        with patch.object(pipeline, "inspect_frames", wait_first):
+            self._run(source=source, extra=["--frames", "4", "--chunk", "2"])
+        self.assertEqual(len(stamps), 4)
+        gaps = [late - early for early, late in zip(stamps, stamps[1:])]
+        self.assertLess(max(gaps), 0.5, f"capture waited for the check: {gaps}")
 
     def test_a_chunk_that_cannot_be_summarised_does_not_stop_the_capture(self):
         """A preview is a convenience. Losing the run over one would be absurd."""

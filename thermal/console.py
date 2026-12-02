@@ -214,6 +214,12 @@ class RunState:
             # A picture of each place, by its number on the list. Replaced
             # whenever a better sighting arrives, and dropped with the run.
             self.finding_shots = {}
+            # The worker running the chunked findings check, once the run has
+            # started one. Here only so the page can say whether it is keeping
+            # up; nothing reads a finding out of it.
+            if getattr(self, "checks", None) is not None:
+                self.checks.close()
+            self.checks = None
             self.units = "celsius"
             self.frame = None
             self.frame_id = ""
@@ -256,6 +262,7 @@ class RunState:
                 "frame_id": self.frame_id,
                 "cloud_points": len(self.cloud),
                 "map": self.livemap.snapshot() if self.livemap else None,
+                "checks": self.checks.snapshot() if self.checks else None,
                 "has_frame": self.frame is not None,
                 "has_visual": self.frame is not None and self.frame.rgbd is not None,
                 "stopping": self.stop_requested,
@@ -431,6 +438,10 @@ class ConsoleWatch(Watch):
             mark["shots"] = sorted(shots)
         with self.state.lock:
             self.state.finding_shots = fresh
+
+    def checking(self, checks) -> None:
+        with self.state.lock:
+            self.state.checks = checks
 
     def findings(self, run) -> None:  # noqa: C901 - one record, read in one place
         """The whole finding record, not a count and a dot.
@@ -872,6 +883,7 @@ class Console:
         from .bringup import SEPARATOR, StopRequested, Transcript
         from .detect import DetectorConfig
         from .findings import PlausibleHeightBand
+        from .livefindings import LiveFindings
         from .pipeline import inspect_frames
         from .scene import classroom_scene
         from .sensor import SensorModel
@@ -900,6 +912,12 @@ class Console:
                 config = replace(config, delta_celsius=settings.delta,
                                  delta_relative=settings.delta)
             frames = []
+            checks = None
+            if settings.chunk:
+                checks = LiveFindings(
+                    lambda taken: inspect_frames(taken, "so far", config),
+                    watch.findings)
+                watch.checking(checks)
             try:
                 for frame in scene:
                     frames.append(frame)
@@ -907,13 +925,17 @@ class Console:
                     watch.capture(len(frames), settings.frames, "simulated", cycle, frame)
                     if watch.stopping():
                         raise StopRequested()
-                    if settings.chunk and len(frames) % settings.chunk == 0 and len(frames) > 1:
-                        try:
-                            watch.findings(inspect_frames(list(frames), "so far", config))
-                        except Exception:      # noqa: BLE001 - a preview never stops a run
-                            pass
+                    if checks is not None and len(frames) % settings.chunk == 0:
+                        # Hands the frames over and returns, as the real
+                        # capture loop does. The demo renders faster than a
+                        # robot walks, so without this the preview would be
+                        # most of what the demo spends its time on.
+                        checks.consider(frames)
             except StopRequested:
                 say("   ending the demo as asked; writing what has been rendered")
+            finally:
+                if checks is not None:
+                    checks.close()
             if len(frames) < 2:
                 say("   fewer than two frames, so there is no walk to build a map from.")
                 return

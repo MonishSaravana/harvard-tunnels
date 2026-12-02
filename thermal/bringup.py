@@ -27,13 +27,14 @@ Three things shape it:
 Nothing here commands the robot. See `spot_source` for what that means.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
 from pathlib import Path
 import platform
 import subprocess
 import sys
+import threading
 import traceback
 
 import numpy as np
@@ -94,6 +95,13 @@ class Watch:
     def findings(self, run) -> None:
         """The chunked look at what has been found so far."""
 
+    def checking(self, checks) -> None:
+        """The worker running that chunked look, once there is one.
+
+        Handed over so the page can say whether the check is keeping up. The
+        run itself never asks it anything.
+        """
+
     def stopping(self) -> bool:
         """True once something outside has asked the run to stop early."""
         return False
@@ -111,11 +119,16 @@ class Transcript:
         self.path = path
         self.handle = path.open("w", encoding="utf-8")
         self.watch = watch or Watch()
+        # The chunked findings check says its line from its own thread, so
+        # two threads can reach this at once. One line at a time, so a line
+        # cannot land inside another one.
+        self.lock = threading.Lock()
 
     def __call__(self, line: str = "") -> None:
-        print(line, flush=True)
-        self.handle.write(line + "\n")
-        self.handle.flush()
+        with self.lock:
+            print(line, flush=True)
+            self.handle.write(line + "\n")
+            self.handle.flush()
         try:
             self.watch.line(line)
         except Exception:                      # noqa: BLE001 - a watcher never stops a run
@@ -395,8 +408,12 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
     With `chunk` set, the frames so far are run through the detector every few
     captures and the count is printed. Half a minute of walking with nothing on
     screen is half a minute of not knowing whether any of this works, and the
-    answer is already there in the frames by then. It costs a pause in capture
-    while each chunk is processed, which is why it is off unless asked for.
+    answer is already there in the frames by then.
+
+    That pass runs on its own thread, so capture never waits for it. It used to
+    run here, between one frame and the next, and it grows with the run: around
+    a second at eight frames and six at forty, every one of them the robot
+    standing still. `livefindings` holds the rest of the reasoning.
     """
     from .spot_source import HeatAbort
 
@@ -406,22 +423,35 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
     session.say("   walk the robot slowly, or pan the camera if it is standing still.")
     session.say("   Ctrl-C stops early and still writes everything below.")
     if chunk:
-        session.say(f"   checking what has been found every {chunk} frames.")
+        session.say(f"   checking what has been found every {chunk} frames,")
+        session.say("   on its own thread, so capture never waits for it.")
     captured: list = []
     reported = {"places": 0}
 
-    def look_so_far():
-        """What the frames captured so far already amount to."""
-        from .detect import DetectorConfig
+    from .detect import DetectorConfig
+    config = DetectorConfig()
+    if args is not None and getattr(args, "delta", None) is not None:
+        config = replace(config, delta_celsius=args.delta, delta_relative=args.delta)
+
+    def look(taken):
+        """The pass itself. Runs on the worker, not on the capture loop.
+
+        `taken` is the frames captured so far, as they were when the capture
+        loop handed them over. `frames` in this scope is how many were asked
+        for, which is a different thing entirely.
+        """
         from .pipeline import inspect_frames
-        from .frames import unit_suffix
         from .route import route_from_frames
-        config = DetectorConfig()
-        if args is not None and getattr(args, "delta", None) is not None:
-            from dataclasses import replace
-            config = replace(config, delta_celsius=args.delta, delta_relative=args.delta)
-        route = route_from_frames("so far", captured) if len(captured) > 1 else None
-        run = inspect_frames(list(captured), "so far", config, route=route)
+        route = route_from_frames("so far", taken) if len(taken) > 1 else None
+        return inspect_frames(taken, "so far", config, route=route)
+
+    def tell(run):
+        """What a finished pass amounts to, said once. Also on the worker.
+
+        `reported` is read and written here and nowhere else, so the count of
+        what is new needs no lock: one thread owns it.
+        """
+        from .frames import unit_suffix
         found = len(run.findings)
         fresh = found - reported["places"]
         reported["places"] = found
@@ -435,6 +465,15 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
             line += f", hottest +{hottest:.0f} {unit_suffix(run.units).strip()}"
         session.say(line)
 
+    def could_not(exc):
+        session.say(f"   (could not summarise yet: {type(exc).__name__}: {exc})")
+
+    checks = None
+    if chunk:
+        from .livefindings import LiveFindings
+        checks = LiveFindings(look, tell, on_error=could_not)
+        session.watch.checking(checks)
+
     def progress(frame):
         session.watch.capture(len(captured), frames, source.active_mode,
                               float(frame.truth["capture_cycle_s"]), frame)
@@ -444,11 +483,10 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
             session.say(f"   {len(captured):3d}/{frames}  "
                         f"{source.active_mode}  "
                         f"{frame.truth['capture_cycle_s']:.2f} s")
-        if chunk and len(captured) % chunk == 0 and len(captured) > 1:
-            try:
-                look_so_far()
-            except Exception as exc:          # noqa: BLE001 - a preview never stops a run
-                session.say(f"   (could not summarise yet: {type(exc).__name__}: {exc})")
+        if checks is not None and len(captured) % chunk == 0 and len(captured) > 1:
+            # Hands the frames over and returns. The pass happens elsewhere,
+            # so a slow check never delays a capture.
+            checks.consider(captured)
     try:
         captured = source.run(max_frames=frames, min_period_s=period,
                               on_frame=lambda frame: (captured.append(frame),
@@ -463,6 +501,11 @@ def capture_run(session: BringUp, source, frames: int, period: float, chunk: int
     except Exception as exc:                   # noqa: BLE001 - keep what was captured
         session.say(f"   capture stopped early: {type(exc).__name__}: {exc}")
         session.notes.setdefault("tracebacks", {})["capture"] = traceback.format_exc()
+    if checks is not None:
+        # Stops here. Whatever pass is in flight is abandoned rather than
+        # published: the full pass over every frame runs next, and it is
+        # better in every way than a preview of part of the run.
+        checks.close()
     session.say(f"   {len(captured)} frames captured")
     return captured
 
