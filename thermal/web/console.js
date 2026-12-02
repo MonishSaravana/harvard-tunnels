@@ -1552,6 +1552,11 @@ async function pollDrive() {
 
 if (DRIVING) {
   $('drive').hidden = false;
+  // Said before the first poll rather than after it. The markup ships the
+  // read-only wording, and a page that can drive must not spend its first
+  // second claiming it cannot.
+  $('railnote').textContent = 'Drives and records. The class E-stop is the launcher\'s window.';
+  $('estop-say').innerHTML = 'This page drives the robot and records. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing on this page can stop Spot until it holds an E-stop; the class one is the launcher&rsquo;s window.';
 
   document.addEventListener('keydown', (event) => {
     const key = keyName(event);
@@ -1652,9 +1657,17 @@ function drawEstop(state) {
   $('estop-hold').textContent = busy ? 'taking it…' : 'Hold the E-stop';
   $('estop-hold').disabled = busy;
 
-  $('railnote').textContent = held
-    ? 'Records only, and holds an E-stop. Closing this page drops a standing robot.'
-    : 'Records only. It takes no lease and sends no movement command.';
+  // Two entry points share this page and only one of them can move the
+  // robot. The markup carries the read-only wording, which is what that
+  // console needs and a false claim on the other, directly above the keys
+  // that move Spot.
+  $('railnote').textContent = DRIVING
+    ? held
+      ? 'Drives and records, and holds an E-stop. Closing this page drops a standing robot.'
+      : 'Drives and records. The class E-stop is the launcher\'s window.'
+    : held
+      ? 'Records only, and holds an E-stop. Closing this page drops a standing robot.'
+      : 'Records only. It takes no lease and sends no movement command.';
 
   // "it may sit down where it is" was here, and it was the comfortable half of
   // the truth: cutting motor power does not sit Spot down, it drops it. The
@@ -1664,7 +1677,9 @@ function drawEstop(state) {
     ? 'Motor power is <b>cut</b>. If Spot was standing it has fallen, and it will not move until you allow power again. Check the robot before you do.'
     : held
       ? 'This console is holding an E-stop. <b>STOP</b> at the top cuts motor power, which drops a standing robot &mdash; sit it down from the tablet first if you can. <b>End recording</b> is a different button and does nothing to the robot.'
-      : 'This page never moves the robot. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing here can stop Spot until this console holds an E-stop.';
+      : DRIVING
+        ? 'This page drives the robot and records. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing on this page can stop Spot until it holds an E-stop; the class one is the launcher&rsquo;s window.'
+        : 'This page never moves the robot. <b>End recording</b> stops capturing and writes the report &mdash; it does nothing to the robot. Nothing here can stop Spot until this console holds an E-stop.';
 
   const problem = state.error || '';
   $('estop-tip').classList.toggle('bad', !!problem);
