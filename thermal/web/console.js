@@ -30,11 +30,6 @@ const FILE_NOTES = {
 let place = 'room';
 let lastFrame = '';
 let polling = null;
-/* Which view is the large one. Every view is on screen either way, so this
- * decides size rather than visibility — and the three small ones are still
- * worth fetching, because the point of having them is seeing something
- * change in one. */
-let lead = 'overlay';
 
 /* ---------- talking to the server ---------- */
 
@@ -355,12 +350,52 @@ function shownViews() {
   return ['visual', 'thermal', 'overlay', 'depth'];
 }
 
-/* Which view is drawn large. Everything else is a thumbnail of the same
- * size, and clicking one of those is how the large one changes. */
-function applyLead() {
-  for (const cell of document.querySelectorAll('.cell')) {
-    cell.classList.toggle('lead', cell.dataset.view === lead);
-  }
+/* What each view is called, where a panel header has to name it. The cells
+ * name themselves in their own captions; this is for the header above the
+ * slot, which has to say what it is currently holding. */
+const VIEW_NAMES = {
+  room: 'The room', plan: 'From above', overlay: 'Overlay',
+  thermal: 'Thermal', depth: 'Depth', visual: 'Visual',
+};
+
+/* Swap a view into the big slot, and send whatever was there to exactly the
+ * place the incoming one came from.
+ *
+ * Moving the elements rather than copying what is in them is what makes this
+ * safe: the thermal cell carries the readout crosshair, the probe and the
+ * colour scale, and the room and plan cells carry canvases with their own
+ * backing stores. All of that travels with the node, and the listeners bound
+ * to it keep working, which none of it would if the slots held copies.
+ */
+function swapBig(view) {
+  const slot = $('bigslot');
+  const incoming = document.querySelector(`.cell[data-view="${view}"]`);
+  const outgoing = slot.firstElementChild;
+  if (!incoming || !outgoing || incoming === outgoing) return;
+  // Read where the incoming one sat before moving it, or there is nothing
+  // left to put the outgoing one back into.
+  const home = incoming.parentElement;
+  const after = incoming.nextElementSibling;
+  slot.append(incoming);
+  home.insertBefore(outgoing, after);
+  applyBig();
+}
+
+/* The two named slots say what they are holding. Read from the page rather
+ * than from a variable tracking it: the page is where the views actually
+ * are, and a second copy of that fact is a second thing to get wrong. */
+function nameOfViewIn(container) {
+  const cell = container && container.querySelector(':scope > .cell');
+  return cell ? (VIEW_NAMES[cell.dataset.view] || 'View') : '';
+}
+
+/* Both canvases are redrawn after a swap because each sizes its backing
+ * store from a box that has just changed. */
+function applyBig() {
+  $('big-name').textContent = nameOfViewIn($('bigslot'));
+  $('plan-name').textContent = nameOfViewIn(document.querySelector('.planbody'));
+  drawCloud();
+  if (lastState) drawMap(lastState);
 }
 
 function drawViews(state) {
@@ -903,6 +938,8 @@ function findingRow(mark, state) {
     body.append(why);
   }
 
+  if (pickedFinding === mark.n) body.append(findingDetail(mark, state));
+
   row.append(number, body);
   row.addEventListener('click', () => {
     pickedFinding = pickedFinding === mark.n ? null : mark.n;
@@ -910,6 +947,105 @@ function findingRow(mark, state) {
     if (lastState) drawMap(lastState);
   });
   return row;
+}
+
+/* What the row leaves out until it is asked for.
+ *
+ * Everything here is from the one sighting that saw this place most clearly,
+ * which is said rather than left to be assumed: the position on the row is
+ * several sightings fused, and the size and the pictures are not. Averaging
+ * two boxes measured from different angles would give a box nobody measured.
+ *
+ * The absolute figure is shown last and smallest on purpose. The payload is
+ * uncalibrated and rated to ±5 °C, so the difference above the surroundings
+ * is the number this system claims and the reading is context for it.
+ */
+function findingDetail(mark, state) {
+  const detail = document.createElement('div');
+  detail.className = 'fdetail';
+  const unit = unitWord(state);
+
+  if (mark.shots && mark.shots.length) {
+    const shots = document.createElement('div');
+    shots.className = 'fshots';
+    for (const kind of mark.shots) {
+      const figure = document.createElement('figure');
+      const image = document.createElement('img');
+      image.alt = kind === 'visual'
+        ? 'the colour camera at this place' : 'the thermal camera at this place';
+      image.loading = 'lazy';
+      loadShot(mark.n, kind, image);
+      const caption = document.createElement('figcaption');
+      caption.textContent = kind === 'visual' ? 'what is there' : 'how it read';
+      figure.append(image, caption);
+      shots.append(figure);
+    }
+    detail.append(shots);
+    const note = document.createElement('p');
+    note.className = 'fshotnote';
+    note.textContent = 'The same place in both cameras, from the frame that saw '
+      + 'it hottest. They are different lenses: a near thing sits at a slightly '
+      + 'different place in each.';
+    detail.append(note);
+  }
+
+  const facts = document.createElement('dl');
+  const add = (key, value) => {
+    if (value === null || value === undefined) return;
+    const name = document.createElement('dt');
+    name.textContent = key;
+    const said = document.createElement('dd');
+    said.textContent = value;
+    facts.append(name, said);
+  };
+  add('hottest', `+${Number(mark.delta).toFixed(1)} ${unit} over its surroundings`);
+  if (typeof mark.median_delta === 'number') {
+    add('typical', `+${mark.median_delta.toFixed(1)} ${unit} across the patch`);
+  }
+  if (typeof mark.across_m === 'number') {
+    const size = mark.size_m
+      ? `${mark.across_m.toFixed(2)} m across (${mark.size_m.map((v) => v.toFixed(2)).join(' × ')} m)`
+      : `${mark.across_m.toFixed(2)} m across`;
+    add('size', size);
+  }
+  if (typeof mark.area_px === 'number') {
+    add('pixels', `${mark.area_px.toLocaleString()} thermal`
+      + (mark.depth_px ? `, ${mark.depth_px.toLocaleString()} with depth` : ''));
+  }
+  if (typeof mark.seen_from_m === 'number') {
+    add('measured from', `${mark.seen_from_m.toFixed(1)} m away`);
+  }
+  if (mark.sightings) add('agreed in', `${mark.sightings} frames`);
+  if (typeof mark.sigma_m === 'number') {
+    add('position', `± ${mark.sigma_m.toFixed(2)} m`);
+  }
+  if (typeof mark.background === 'number') {
+    add('reading', `about ${(mark.background + mark.delta).toFixed(0)} ${unit} `
+      + `against ${mark.background.toFixed(0)} around it — uncalibrated, ±5 °C`);
+  }
+  if (mark.frame) add('frame', mark.frame);
+  if (facts.childElementCount) detail.append(facts);
+  return detail;
+}
+
+/* The pictures carry the session token like every other image here, so they
+ * are fetched rather than pointed at. A place with no picture is a place the
+ * run could not photograph, which is not an error worth saying out loud. */
+async function loadShot(number, kind, element) {
+  try {
+    const response = await fetch(`/api/finding/${number}/${kind}.jpg`, {
+      headers: { 'X-Thermal-Token': TOKEN },
+      cache: 'no-store',
+    });
+    if (!response.ok) { element.closest('figure').hidden = true; return; }
+    const url = URL.createObjectURL(await response.blob());
+    const old = objectUrls.get(element);
+    element.src = url;
+    objectUrls.set(element, url);
+    if (old) URL.revokeObjectURL(old);
+  } catch (error) {
+    /* The state poll is what reports a console that has stopped answering. */
+  }
 }
 
 /* Both lists below are rebuilt from scratch when they change and left alone
@@ -1389,16 +1525,12 @@ const probeHost = $('cell-thermal').querySelector('.shot');
 probeHost.addEventListener('mousemove', probeAt);
 probeHost.addEventListener('mouseleave', hideProbe);
 
-/* Clicking a small view makes it the large one. This used to be a dropdown
- * beside a pair of chips — three controls for a thing the picture itself is
- * the obvious target for — and clicking the large one collapsed every view to
- * a thumbnail, which is a state nobody wants to be in. */
+/* Clicking a small view brings it up to the big slot. This used to be a
+ * dropdown beside a pair of chips — three controls for a thing the picture
+ * itself is the obvious target for — and the large view was a fifth picture
+ * in a different panel that nothing could put a camera into. */
 for (const cell of document.querySelectorAll('.cell')) {
-  cell.addEventListener('click', () => {
-    if (cell.dataset.view === lead) return;
-    lead = cell.dataset.view;
-    applyLead();
-  });
+  cell.addEventListener('click', () => swapBig(cell.dataset.view));
 }
 
 /* ---------- settings that outlive a run ---------- */
@@ -1977,11 +2109,10 @@ document.addEventListener('click', (event) => {
 
 choosePlace('room');
 drawHistogram();
-drawCloud();
-// Called rather than assumed: the markup marks one cell as the large one and
-// so does this file, and a default changed in one without the other would
-// leave two cells claiming the top row or none claiming it.
-applyLead();
+// Called rather than assumed: the markup puts one cell in the big slot and
+// this file names the same one, and a default changed in one without the
+// other would leave the header naming a view that is somewhere else.
+applyBig();
 boardSetUp();
 applyRemembered();
 startPolling();

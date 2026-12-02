@@ -329,27 +329,23 @@ button:disabled { opacity: 0.45; cursor: default; }
 .chip-btn:hover { background: var(--panel-2); color: var(--text); }
 .chip-btn.on { background: var(--accent-dim); color: var(--accent); border-color: rgba(53,208,127,.4); font-weight: 600; }
 
-/* One view across the top and the other three under it. The large one used
-   to be two thirds of a side-by-side split, which gave the overlay a column
-   rather than the panel, and the three others a third of the width each to
-   stack in. Full width above its own row reads better and is what the panel
-   is for: you look at one picture and keep the others in the corner of your
-   eye.
+/* The four views that are not large, at equal size. The large one is not
+   here — it is in the big slot at the top left, and clicking one of these
+   exchanges the two. One of these used to be large inside this panel, which
+   put two sizes of picture in one place and the real large one elsewhere.
 
    Which one is large is chosen by clicking it. The dropdown that used to do
    that, and the pair of chips beside it, were two more controls for a thing
    the picture itself is the obvious target for. */
 .shots {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr) minmax(74px, 0.4fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 8px;
   flex: 1;
   min-height: 0;
   padding-bottom: 12px;
 }
-.shots .cell { grid-row: 2; cursor: pointer; }
-.shots .cell.lead { grid-row: 1; grid-column: 1 / -1; cursor: default; }
 .cell { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cell[hidden] { display: none; }
 .shot {
@@ -429,33 +425,46 @@ button:disabled { opacity: 0.45; cursor: default; }
    same question differently — the 3D view shows what the room is, the plan
    shows where in it you are — so they are both on screen and both linked to
    the list beside them. */
-#map, #cloud {
-  width: 100%;
-  background: var(--canvas); border: 1px solid var(--line);
-  border-radius: 2px; display: block;
+/* Both canvases sit in a `.shot` like every other picture on the page, so
+   the slot they are in decides their size and they fill it. Neither keeps
+   the aspect its attributes were written with: each fits its content to
+   whatever canvas it is given and sizes its backing store from the box, so
+   the numbers in the markup are a starting value and nothing more.
+
+   That is also what broke when the 3D canvas was told `height: auto`. It
+   read its own displayed height to size the backing store, and the height
+   came back from the attribute ratio it had just written — a loop that
+   shrank it a little more on every redraw until it was a 72px strip.
+   Filling a definite box removes the loop. */
+.shot > canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: block; background: var(--canvas);
 }
-/* Neither keeps the aspect its attributes were written with. Both fit their
-   content to whatever canvas they are given, and both now size the backing
-   store from the box, so the size comes from the layout below rather than
-   from the numbers in the markup. */
+
+/* The big slot: one view, filling the panel. */
+.bigslot { display: flex; flex: 1; min-height: 0; padding-bottom: 12px; }
+.bigslot > .cell { flex: 1; min-width: 0; }
+/* The slot decides whether clicking does anything: the view already large
+   has nothing to swap with. */
+.cell { cursor: pointer; }
+.bigslot > .cell { cursor: default; }
 
 /* The plan panel stacks three things that are each about this frame or this
    walk: where the robot has been, how close the two ceilings are, and the
-   shape of the comparison the detector is making right now. */
-/* `flex: 1` and not only `display: flex`: without it the body sizes to its
-   content inside a panel that is taller than that, and the map below is
+   shape of the comparison the detector is making right now.
+
+   `flex: 1` and not only `display: flex`: without it the body sizes to its
+   content inside a panel that is taller than that, and the view above is
    handed its minimum rather than the room going spare. */
 .planbody {
   display: flex; flex-direction: column; gap: 9px;
   flex: 1; min-height: 0; overflow-y: auto;
 }
-/* The plan gives way to the histogram rather than pushing it out of the
-   panel, which is what happened first: it kept its drawn aspect at any
-   width, took 272px of a 290px body, and the histogram sat below the fold of
-   a panel nothing said could scroll. `flex-basis: 0` rather than a height,
-   because a canvas told `height: auto` derives one from the backing store it
-   has just been given and the two chase each other down to a strip. */
-.planbody #map { flex: 1 1 0; min-height: 64px; max-height: none; }
+/* The view gives way to the histogram rather than pushing it out, which is
+   what happened first: the plan kept its drawn aspect at any width, took
+   272px of a 290px body, and the histogram sat below the fold of a panel
+   nothing said could scroll. */
+.planbody > .cell { flex: 1 1 0; min-height: 64px; }
 .histwrap { flex: none; }
 .histhead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .histhead .k {
@@ -463,27 +472,15 @@ button:disabled { opacity: 0.45; cursor: default; }
   text-transform: uppercase; letter-spacing: 0.06em;
 }
 .histhead .muted { font-size: 11px; }
-/* The 3D view must not. It sizes its backing store from its own displayed
-   height, and with `height: auto` that height came back from the attribute
-   ratio it had just written — a loop that shrank the canvas a little more on
-   every redraw until it was a 72px strip. An explicit height breaks it. */
-/* The 3D view must not keep its aspect. It sizes its backing store from its
-   own displayed height, and with `height: auto` that height came back from
-   the attribute ratio it had just written — a loop that shrank the canvas a
-   little more on every redraw until it was a 72px strip. Filling its panel
-   from a flex parent breaks the loop the same way an explicit height did,
-   and lets the picture have the whole area it was given. */
-.mapwrap .pbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-/* One line, and on the same row as the panel's name. `max-width` alone was
-   not enough: the header wraps, so a note too wide for what is left of the
-   row moved to a second row of its own and took 31px off the picture the
-   header is about. Sharing the row and truncating is the trade — these two
-   notes are short, and both panels carry their key inside the canvas. */
+
+/* Both headers name whatever view is in them, which changes as views are
+   swapped, so neither note may wrap to a second row of its own. `max-width`
+   alone was not enough: the header wraps, so a note too wide for what is
+   left of the row took 31px off the picture the header is about. */
 .mapwrap .tabnote, .plan .tabnote {
   max-width: none; flex: 1 1 0; min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#cloud { height: auto; flex: 1 1 auto; min-height: 140px; }
 /* Both set display by id, which beats the user agent's [hidden] rule exactly
    as .panel did. The guard added for that walks classes, so an element styled
    by its id slips past it: the plan canvas kept rendering under the 3D view. */
@@ -586,13 +583,11 @@ body.running #drive-note { display: none; }
   /* Stacked, neither canvas has a panel height to fill — the panels are as
      tall as their contents — so both go back to being told one. Left as
      flex items they are handed their minimum and draw a sliver. */
-  .mapwrap .pbody, .planbody { display: block; }
-  #cloud { flex: none; height: 300px; }
-  .planbody #map { flex: none; height: 250px; }
+  .bigslot, .planbody { display: block; }
+  .bigslot > .cell { height: 320px; }
+  .planbody > .cell { height: 250px; }
   .histwrap { margin-top: 9px; }
-  .shots { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
-  .shots .cell { grid-row: auto; }
-  .shots .cell.lead { grid-row: auto; grid-column: 1 / 3; }
+  .shots { grid-template-rows: auto; }
   .shot { aspect-ratio: 4 / 3; flex: none; }
   .tabbody { position: static; min-height: 240px; }
   .pane { position: static; max-height: 320px; }
@@ -719,6 +714,32 @@ body.free .dock, body.free .record, body.free .findings, body.free .plan { flex:
 /* ---------- what was found ---------- */
 .findings { flex: 1 1 auto; min-height: 0; }
 .findbody { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 4px; }
+
+/* What a picked row opens. In the row rather than in a panel of its own: it
+   is about that row, and a detail panel somewhere else is a thing to find
+   and then a thing to keep in sync with what is selected. */
+.fdetail { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 9px; }
+.fshots { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.fshots figure { margin: 0; }
+.fshots figure[hidden] { display: none; }
+.fshots img {
+  width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 2px;
+}
+.fshots figcaption {
+  color: var(--subtle); font-size: 10.5px; margin-top: 3px;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.fshotnote { margin: 7px 0 0; color: var(--subtle); font-size: 11px; line-height: 1.45; }
+.fdetail dl {
+  margin: 9px 0 0; display: grid; grid-template-columns: auto 1fr;
+  gap: 4px 12px; align-items: baseline;
+}
+.fdetail dt {
+  color: var(--subtle); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.fdetail dd { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 .findnote { margin: 0; padding: 8px 12px 11px; border-top: 1px solid var(--line); flex: none; }
 #find-count { color: var(--subtle); font-size: 11.5px; font-family: var(--mono); }
 #findlist { list-style: none; margin: 0; padding: 0; }

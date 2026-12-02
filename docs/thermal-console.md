@@ -197,13 +197,19 @@ over the plan view and the list of places. Those three are one question asked
 three ways and are linked, so a row picked in the list is a mark on both maps.
 On the right, what the robot sees over the record of what was written.
 
-The camera area shows the visual frame, the thermal frame, the depth frame and
-the first two overlaid through `thermal.viewer.thermal_over_visual`. One is
-drawn large and the others sit under it as thumbnails; clicking a thumbnail
-makes it the large one. Pointing at the thermal frame reads out how far that
-spot sits above the surface around it, which the picture alone cannot say: a
-false-colour JPEG carries no temperatures, so the numbers are fetched
-separately.
+One view at a time is large, in the slot at the top left, and clicking any
+smaller one brings it up there and sends what was there down to the space it
+came from. Six things go through that slot: the room in 3D, the plan view, the
+visual frame, the thermal frame, the depth frame, and the first two overlaid
+through `thermal.viewer.thermal_over_visual`. They are all the same kind of
+element, which is what makes the swap two `appendChild` calls rather than a
+case per pair — and it is why the thermal readout, the crosshair and the
+colour scale keep working wherever that view is: they are attached to it and
+travel with it.
+
+Pointing at the thermal frame reads out how far that spot sits above the
+surface around it, which the picture alone cannot say: a false-colour JPEG
+carries no temperatures, so the numbers are fetched separately.
 
 Both maps are drawn in the browser. The plan view comes from the route and the
 findings — the walk as a line, findings as numbered marks. The 3D view comes

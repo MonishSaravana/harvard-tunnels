@@ -112,24 +112,34 @@
      grid would have nothing to position against. -->
 <main>
 
+  <!-- The big slot. It holds one view and starts with the room; clicking any
+       smaller view swaps the two, so what is large is whatever is being read
+       rather than whatever was decided here. Every view is a `.cell`, which
+       is what makes the swap two appendChild calls rather than a special
+       case per pair. -->
   <section class="panel mapwrap" id="mapwrap">
     <div class="phead">
-      <span class="tab">The room</span>
-      <span class="muted" id="cloud-count"></span>
-      <span class="tabnote" id="cloud-note">Grey is mapped surface, colour is heat. The walk is the line; numbered marks are places found.</span>
+      <span class="tab" id="big-name">The room</span>
+      <span class="tabnote">Click any smaller view to bring it up here.</span>
     </div>
-    <div class="pbody">
-      <canvas id="cloud" width="640" height="480"></canvas>
+    <div class="pbody bigslot" id="bigslot">
+      <figure class="cell" data-view="room" id="cell-room">
+        <div class="shot filled"><canvas id="cloud" width="640" height="480"></canvas></div>
+        <figcaption><b>THE ROOM</b> <span class="muted"><span id="cloud-count"></span> &middot; grey is mapped surface, colour is heat; the walk is the line and numbered marks are places found</span></figcaption>
+      </figure>
     </div>
   </section>
 
   <section class="panel plan" id="telemetry">
     <div class="phead">
-      <span class="tab">From above</span>
-      <span class="tabnote" id="map-note">Hollow marks were set aside.</span>
+      <span class="tab" id="plan-name">From above</span>
+      <span class="tabnote">Click it to bring it up large.</span>
     </div>
     <div class="pbody planbody">
-      <canvas id="map" width="560" height="380"></canvas>
+      <figure class="cell" data-view="plan" id="cell-plan">
+        <div class="shot filled"><canvas id="map" width="560" height="380"></canvas></div>
+        <figcaption><b>FROM ABOVE</b> <span class="muted" id="map-note">hollow marks were set aside</span></figcaption>
+      </figure>
 
       <!-- The two ceilings, as distances rather than as numbers to compare
            yourself. A bar that is nearly full is the one reason a run ends
@@ -170,16 +180,16 @@
     <p class="tip findnote" id="find-note">Every figure is a difference from the surface around it in the same frame, never an absolute temperature.</p>
   </section>
 
-  <!-- One view large and the rest beneath it. Which one is large is chosen by
-       clicking it, because the picture is the obvious target for that and the
-       dropdown that used to do it was a second control for the same thing. -->
+  <!-- The views that are not currently large, at equal size. Clicking one
+       brings it up to the big slot and sends whatever was there down to the
+       space it came from. -->
   <section class="panel dock" id="dock">
     <div class="phead">
       <span class="tab">Camera streams</span>
       <span class="tabnote" id="dock-note">Thermal and visual are treated as sharing one lens, which they do not: near things are offset. Findings are placed from depth, never from the overlay.</span>
     </div>
     <div class="pbody shots" id="grid">
-      <figure class="cell lead" data-view="overlay">
+      <figure class="cell" data-view="overlay">
         <div class="shot"><img id="img-overlay" hidden alt="thermal over visual"><span class="empty">no frame</span></div>
         <figcaption><b>OVERLAY</b> <span class="muted">thermal over visual &mdash; near things are offset</span></figcaption>
       </figure>
