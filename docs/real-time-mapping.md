@@ -94,6 +94,33 @@ room-sized space.
 A tunnel is bigger and will plateau higher. The shape of the curve is the part
 that carries over; the height of it is not.
 
+## What the temperature costs
+
+The map draws the room by how warm each surface is rather than by what the
+colour camera saw, and the voxel map stores one colour per cell and nothing
+else — so temperature has to be computed per frame and encoded into those
+channels. That is a background estimate over the whole thermal frame, the same
+work the detector does, and it was measured rather than assumed.
+
+On the classroom fixture, 640x512 thermal against 240x424 depth:
+
+| step | per frame |
+| --- | --- |
+| estimate the background and encode it | 14 ms |
+| integrate and read back out | 87 ms |
+
+So it is about 14% of what the worker already spends, and the worker is the
+thread without the deadline. The capture loop is unchanged: it hands over a
+reference to the thermal frame and returns, exactly as it handed over the depth
+frame before.
+
+The encoding is lossy in a way worth stating. It covers two and a half times
+the detector's threshold and clips above that, so the difference between very
+hot and extremely hot is not in the picture — the findings list carries the
+actual figure. It stores the difference as one byte, which is a twentieth of a
+degree at the default threshold, divided by how much of the voxel was in the
+IR camera's view.
+
 ## What was not measured
 
 - The payload's real capture cycle, which decides whether any of this is
