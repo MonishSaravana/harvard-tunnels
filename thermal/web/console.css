@@ -150,6 +150,12 @@ main {
    card promising the page never moves the robot. */
 .panel[hidden] { display: none; }
 .panel {
+  /* So the resize corner below has this panel to position against. Without
+     it the corner is absolute against the page, which put every panel's grip
+     in one pile at the bottom right of the window — present in the markup,
+     reachable on none of them, and only working once a drag had already
+     switched the board to free placement and given the panels a position. */
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -507,8 +513,8 @@ body.free .panel.dragging { z-index: 5; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.
 body.free .phead { cursor: move; }
 body.free .dock, body.free .record, body.free .findings, body.free .spread { flex: 1 1 auto; }
 
-/* The corner. Present in both modes so the affordance does not appear only
-   after you have already discovered the thing it affords. */
+/* The corner. On every panel in both modes, so the affordance does not
+   appear only after you have already discovered the thing it affords. */
 [data-grip] {
   position: absolute; right: 0; bottom: 0; width: 15px; height: 15px;
   cursor: nwse-resize; opacity: 0.5;
