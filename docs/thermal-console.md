@@ -219,6 +219,22 @@ saying what the colours are worth. Both are deliberately less than Rerun.
 Rerun stays — the run writes `inspection.rrd` as before and the page links to
 it as the full view.
 
+Picking a row in the findings list marks it on both maps and opens what the
+row leaves out: how hot the hottest pixel was and how hot the patch was
+typically, the size in metres, how many pixels the area threshold was applied
+to and how many of them carried depth, how far away it was measured from, how
+many frames agreed, and the apparent reading with the uncalibrated figure
+beside it.
+
+It also opens two pictures of that place, cropped from the frame that saw it
+hottest: the thermal crop and the colour crop, side by side. Both come from
+one sighting rather than from the fused finding, and the page says so — the
+position is worth fusing and a photograph is not, and the mean of two
+bounding boxes measured from different angles is a box nobody measured. They
+are rendered when the finding is last updated and kept in memory, because the
+frames are in hand then and gone by the time anyone clicks. A failure to
+render one drops the picture and never the finding.
+
 ## What is not in it
 
 - **Driving.** Above.

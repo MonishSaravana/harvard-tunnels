@@ -211,6 +211,9 @@ class RunState:
             # What the numbers on the sketch's points mean, until the built
             # map takes over and answers for itself.
             self.cloud_heat = None
+            # A picture of each place, by its number on the list. Replaced
+            # whenever a better sighting arrives, and dropped with the run.
+            self.finding_shots = {}
             self.units = "celsius"
             self.frame = None
             self.frame_id = ""
@@ -385,7 +388,51 @@ class ConsoleWatch(Watch):
                 # room does not lose the part that was walked first.
                 self.state.cloud = self.state.cloud[::2]
 
-    def findings(self, run) -> None:
+    def _keep_shots(self, run, marks) -> None:
+        """A picture of each place, kept for the page to ask for.
+
+        Rendered here rather than on request because the frames are in hand
+        here and nowhere else: the console keeps the latest frame and the run
+        folder, not the stack. The cost is two small JPEGs per finding per
+        chunk, against the whole detect-and-cluster pass that has just run,
+        and a finding whose best sighting has not changed is skipped.
+
+        A failure drops the picture, never the finding. A place found is the
+        thing that matters; a photograph of it is a convenience.
+        """
+        frames = {f.frame_id: f for f in getattr(run, "frames", None) or []}
+        findings = sorted(run.findings, key=lambda f: f.finding_id)
+        fresh: dict[int, dict] = {}
+        with self.state.lock:
+            had = dict(self.state.finding_shots)
+        for mark, finding in zip(marks, findings):
+            best = max(finding.observations, key=lambda o: o.peak_delta,
+                       default=None)
+            frame = frames.get(best.frame_id) if best is not None else None
+            if frame is None:
+                continue
+            known = had.get(mark["n"])
+            if known and known.get("id") == best.observation_id:
+                fresh[mark["n"]] = known
+                mark["shots"] = list(known["shots"])
+                continue
+            shots = {}
+            for kind in ("thermal", "visual"):
+                if kind == "visual" and frame.rgbd is None:
+                    continue
+                try:
+                    shots[kind] = finding_shot(frame, best, kind)
+                except Exception:              # noqa: BLE001 - a picture never stops a run
+                    continue
+            if not shots:
+                continue
+            fresh[mark["n"]] = {"id": best.observation_id, "shots": sorted(shots),
+                                "bytes": shots}
+            mark["shots"] = sorted(shots)
+        with self.state.lock:
+            self.state.finding_shots = fresh
+
+    def findings(self, run) -> None:  # noqa: C901 - one record, read in one place
         """The whole finding record, not a count and a dot.
 
         The page had the number of findings and a mark on the map for each, so
@@ -421,6 +468,7 @@ class ConsoleWatch(Watch):
             sightings = getattr(finding, "sightings", None)
             if isinstance(sightings, int):
                 mark["sightings"] = sightings
+            mark.update(best_sighting(finding))
             if not finding.reported:
                 mark["set_aside"] = finding.suppressed_short or finding.suppressed or ""
                 mark["why"] = finding.suppressed_note or ""
@@ -431,6 +479,8 @@ class ConsoleWatch(Watch):
         # The run counts them for its own summary already, so this takes that
         # rather than counting them a second way that could disagree with it.
         unplaced = dict(getattr(run, "unplaced_reasons", None) or {})
+
+        self._keep_shots(run, marks)
 
         with self.state.lock:
             self.state.unplaced = unplaced
@@ -492,6 +542,130 @@ def render_view(frame, kind: str) -> bytes | None:
                                             low=low, high=high)
         return _jpeg(blended)
     return None
+
+
+# How much room around a finding its picture shows. A crop tight to the hot
+# region is a picture of the hot region and says nothing about where it is;
+# the point of this picture is what the thing is attached to.
+SHOT_MARGIN = 1.8
+SHOT_MAX_PX = 320
+# And a floor under that, as a fraction of the thermal frame. The smallest
+# region the detector will report is about six pixels across, and six pixels
+# grown by the margin is a sixteen-pixel picture of a hot spot — which is a
+# picture of the hot spot and nothing of what it is attached to. Taken in
+# thermal pixels and scaled with everything else, so both crops still cover
+# the same angle.
+SHOT_FLOOR = 0.06
+
+
+def best_sighting(finding) -> dict:
+    """The numbers from the frame that saw this place most clearly.
+
+    A finding is several sightings fused, and the fused position is the right
+    answer for *where*. For *what*, one sighting has to be picked, because an
+    average of two bounding boxes seen from different angles is a box that
+    was never measured. The hottest one is picked: it is the sighting the
+    reported difference already comes from, so the picture and the number
+    agree about which frame they are talking about.
+
+    Everything here is from that one sighting and is labelled as such on the
+    page. The size is the extent of the projected points in metres, which is
+    the size of the warm patch and not the size of whatever is behind it.
+    """
+    observations = list(getattr(finding, "observations", None) or [])
+    if not observations:
+        return {}
+    best = max(observations, key=lambda o: o.peak_delta)
+    span = [float(high - low) for low, high in zip(best.low, best.high)]
+    out = {
+        "frame": best.frame_id,
+        "background": round(float(best.background), 1),
+        "area_px": int(best.area_px),
+        "depth_px": int(best.support_pixels),
+        "depth_fraction": round(float(best.valid_depth_fraction), 2),
+        "size_m": [round(value, 2) for value in span],
+        # The longest side, which is the one number worth reading at a glance.
+        "across_m": round(max(span), 2),
+        "seen_from_m": round(float(best.range_m), 2),
+        "median_delta": round(float(finding.median_delta), 1),
+    }
+    return out
+
+
+def finding_shot(frame, observation, kind: str, margin: float = SHOT_MARGIN) -> bytes:
+    """A picture of one place: what the camera saw there, cropped.
+
+    `kind` is "visual" for the colour camera and "thermal" for the false
+    colour. Both are cropped to the same part of the world, so they can be
+    read against each other — the thermal says which patch is warm, the
+    visual says what that patch is attached to.
+
+    They are not the same lens and this does not pretend otherwise: the box
+    is measured in thermal pixels and carried into the colour frame through
+    the same shared-centre assumption the rest of the placement uses, so a
+    near object is offset between the two. The page says so.
+    """
+    import numpy as np
+    from PIL import Image
+
+    from .findings import thermal_to_depth_index
+    from .viewer import false_colour
+
+    thermal = frame.thermal
+    x0, y0, x1, y1 = observation.box_xyxy
+    # Grown around its own centre, and square, so the two crops line up and a
+    # long thin region is not shown as a sliver.
+    half = max((x1 - x0, y1 - y0)) * margin / 2.0
+    half = max(half, thermal.intrinsics.width * SHOT_FLOOR)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+
+    if kind == "thermal":
+        values = np.asarray(thermal.values, dtype=float)
+        low, high = float(np.percentile(values, 1)), float(np.percentile(values, 99))
+        picture = false_colour(values, low, max(high, low + 1e-3))
+        box = _square(cx, cy, half, picture.shape[1], picture.shape[0])
+    else:
+        rgbd = frame.require_rgbd()
+        picture = np.asarray(rgbd.rgb)
+        # Thermal pixel -> depth pixel is the inverse of the map used for
+        # placement, so it is derived from that map rather than written again.
+        u, v, _inside = thermal_to_depth_index(thermal.intrinsics, rgbd.intrinsics)
+        here = (u == int(round(cx))) & (v == int(round(cy)))
+        if here.any():
+            yy, xx = np.nonzero(here)
+            dcx, dcy = float(xx.mean()), float(yy.mean())
+        else:
+            dcx = cx * rgbd.intrinsics.width / thermal.intrinsics.width
+            dcy = cy * rgbd.intrinsics.height / thermal.intrinsics.height
+        scale = rgbd.intrinsics.fx / max(thermal.intrinsics.fx, 1e-6)
+        box = _square(dcx, dcy, half * scale, picture.shape[1], picture.shape[0])
+
+    left, top, right, bottom = box
+    crop = Image.fromarray(picture[top:bottom, left:right])
+    if crop.width > SHOT_MAX_PX:
+        crop = crop.resize((SHOT_MAX_PX, SHOT_MAX_PX), Image.LANCZOS)
+    buffer = io.BytesIO()
+    crop.convert("RGB").save(buffer, format="JPEG", quality=82)
+    return buffer.getvalue()
+
+
+def _square(cx: float, cy: float, half: float, width: int, height: int):
+    """A square window around a point, pushed inside the frame rather than clipped.
+
+    Clipping gave a crop whose centre was not the thing it was a crop of,
+    which is worse than showing a little less of one side.
+
+    The side is worked out once and the far corner derived from it. Rounding
+    each of the four edges separately gave windows a pixel off square — 25 by
+    24 — whenever the centre's two halves rounded in different directions,
+    and two crops that are not the same shape cannot be read against each
+    other, which is the whole reason there are two.
+    """
+    half = max(8.0, min(half, width / 2.0, height / 2.0))
+    side = min(max(1, int(round(half * 2))), width, height)
+    left = min(max(int(round(cx - side / 2)), 0), width - side)
+    top = min(max(int(round(cy - side / 2)), 0), height - side)
+    return (left, top, left + side, top + side)
 
 
 def frame_readings(frame, delta_c: float | None = None) -> dict:
@@ -857,6 +1031,21 @@ class Handler(BaseHTTPRequestHandler):
                     frame, getattr(settings, "delta", None)))
             except Exception as exc:       # noqa: BLE001 - a readout never stops a run
                 return self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+        if path.startswith("/api/finding/"):
+            # A picture of one place, by its number on the list. Rendered when
+            # the finding was last updated, not now: the frames are gone by
+            # the time anyone clicks.
+            rest = path[len("/api/finding/"):]
+            number, _, kind = rest.partition("/")
+            kind = kind.removesuffix(".jpg")
+            if kind not in ("visual", "thermal") or not number.isdigit():
+                return self._json(404, {"error": "Not found"})
+            with self.console.state.lock:
+                kept = self.console.state.finding_shots.get(int(number))
+            data = (kept or {}).get("bytes", {}).get(kind)
+            if data is None:
+                return self._json(404, {"error": "No picture of that place"})
+            return self._send(200, "image/jpeg", data)
         if path.startswith("/api/view/"):
             kind = path.rsplit("/", 1)[-1].removesuffix(".jpg")
             if kind not in ("visual", "thermal", "overlay", "depth"):

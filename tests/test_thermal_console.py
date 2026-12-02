@@ -727,6 +727,20 @@ class ServerTests(unittest.TestCase):
     def test_an_unknown_view_is_refused(self):
         self.assertEqual(self.get("/api/view/everything.jpg")[0], 404)
 
+    def test_a_picture_of_a_place_nothing_found_is_a_clean_404(self):
+        """Before a run there are no places, so there is nothing to show."""
+        self.assertEqual(self.get("/api/finding/1/visual.jpg")[0], 404)
+
+    def test_the_picture_route_refuses_what_it_does_not_serve(self):
+        """Two kinds and a number. Anything else is a 404 rather than a
+        traceback, because the path is reachable from a browser."""
+        for path in ("/api/finding/1/everything.jpg", "/api/finding/x/visual.jpg",
+                     "/api/finding//visual.jpg", "/api/finding/1"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_a_picture_of_a_place_needs_the_token(self):
+        self.assertEqual(self.get("/api/finding/1/visual.jpg", token=False)[0], 403)
+
     def test_every_panel_on_the_page_has_an_endpoint(self):
         """A panel the server cannot fill is a panel that renders as broken."""
         page = Path("thermal/web/index.html").read_text()
