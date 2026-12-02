@@ -219,6 +219,41 @@ saying what the colours are worth. Both are deliberately less than Rerun.
 Rerun stays — the run writes `inspection.rrd` as before and the page links to
 it as the full view.
 
+## When a finding appears, and what that costs
+
+The detector runs on every frame. A finding does not: placing a hot region in
+the world needs depth, and a place needs sightings from several frames
+clustered together. So the list is produced by re-running the whole pipeline —
+detect, place, cluster, address — over everything captured so far, and that
+happens **every eight captures** by default, from the capture loop.
+
+Two consequences, both measured on the classroom fixture rather than
+estimated:
+
+| at capture | the pass takes | places |
+| --- | --- | --- |
+| 8 | 0.9 s | 5 |
+| 16 | 1.8 s | 7 |
+| 24 | 3.4 s | 7 |
+| 32 | 5.6 s | 9 |
+| 40 | 6.4 s | 10 |
+
+**It grows with the run**, because each pass redoes every frame rather than
+adding to a result. Detection alone is about 22 ms a frame, so almost all of
+that is re-detection of frames already detected.
+
+**It is paid out of the capture loop.** Nothing here runs on a worker the way
+the live map does, so the walk pauses for the length of that pass. At one
+second a capture, a six-second pause every eight captures is most of a minute
+over a forty-frame run, and worse on a longer one. Setting *check findings
+every* to 0 turns it off and the findings then appear once, at the end.
+
+A finding is also not final until the run is. Each pass re-derives everything
+from scratch, so numbering can change, two places can merge into one as a
+sighting arrives between them, and a place can be set aside by the height band
+only once the route is long enough to say where the floor is. The pass at the
+end of the run is the one the report and the recording are built from.
+
 Picking a row in the findings list marks it on both maps and opens what the
 row leaves out: how hot the hottest pixel was and how hot the patch was
 typically, the size in metres, how many pixels the area threshold was applied
