@@ -1058,12 +1058,15 @@ let diagSignature = '';
 function drawFindings(state) {
   const list = $('findlist');
   const marks = state.marks || [];
-  const signature = JSON.stringify([marks, findFilter, pickedFinding, state.units, state.running]);
+  const checkNote = (state.checks && state.checks.note) || '';
+  const signature = JSON.stringify([marks, findFilter, pickedFinding, state.units,
+                                    state.running, checkNote]);
   if (signature === findSignature) return;
   findSignature = signature;
   const aside = marks.filter((m) => !m.reported).length;
   const shown = findFilter === 'all' ? marks : marks.filter((m) => m.reported);
 
+  $('find-behind').textContent = checkNote;
   $('find-count').textContent = marks.length
     ? (aside ? `${marks.length - aside} reported · ${aside} set aside` : `${marks.length}`)
     : '';
@@ -1350,11 +1353,20 @@ function addRow(list, term, value, weak) {
   list.append(dt, dd);
 }
 
+// Only the parts that change when a check finishes. `running` flips several
+// times a run and `note` is already on the findings panel, and either would
+// rebuild this whole list on a poll that changed nothing in it.
+function checkSignature(state) {
+  const checks = state.checks;
+  return checks ? [checks.passes, checks.seconds, checks.frames, checks.superseded] : null;
+}
+
 function drawDiagnostics(state) {
   const signature = JSON.stringify([state.place, state.captures, state.wanted, state.mode,
                                     state.units, state.cycle_s, state.depth_percent,
                                     Math.round(state.elapsed_s || 0), state.sightings,
-                                    state.findings, state.map, state.output, state.limits,
+                                    state.findings, state.map, checkSignature(state),
+                                    state.output, state.limits,
                                     state.unplaced, state.mispointed]);
   if (signature === diagSignature) return;
   diagSignature = signature;
@@ -1395,6 +1407,14 @@ function drawDiagnostics(state) {
   if (state.map) {
     addRow(list, 'map', `${state.map.points} points from ${state.map.integrated} frames`
       + (state.map.behind ? `, ${state.map.behind} behind` : ''));
+  }
+  // What the chunked findings check costs, which is the one number that says
+  // whether checking every N frames is still a sensible interval: it grows
+  // with the run, because each check starts from every frame again.
+  if (state.checks && state.checks.passes) {
+    addRow(list, 'last check', `${state.checks.seconds} s over `
+      + `${state.checks.frames} frames`
+      + (state.checks.superseded ? `, ${state.checks.superseded} overtaken` : ''));
   }
   if (state.output) addRow(list, 'writing to', state.output);
 

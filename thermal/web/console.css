@@ -741,6 +741,10 @@ body.free .dock, body.free .record, body.free .findings, body.free .plan { flex:
 }
 .fdetail dd { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 .findnote { margin: 0; padding: 8px 12px 11px; border-top: 1px solid var(--line); flex: none; }
+/* The findings check speaks only when it is behind, and takes up no room at
+   all the rest of the time. */
+.lagging { color: var(--target); }
+.lagging:empty { display: none; }
 #find-count { color: var(--subtle); font-size: 11.5px; font-family: var(--mono); }
 #findlist { list-style: none; margin: 0; padding: 0; }
 #findlist li.none { color: var(--subtle); font-size: 12px; padding: 4px 0 10px; line-height: 1.5; }
