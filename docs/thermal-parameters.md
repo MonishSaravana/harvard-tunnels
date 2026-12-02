@@ -64,7 +64,7 @@ These are not exposed as flags, and changing them means editing
 | `--frames` | 24 | How many captures to take. **60** for a longer walk. |
 | `--period` | 0 | Minimum seconds between captures. Set **2** to stop at points and capture there, if the seconds-per-capture line comes back slow. |
 | `--mode` | `auto` | `radiometric` forces the per-pixel Celsius path; `colourised` skips it entirely and gives an ordering, not degrees. Use `colourised` only if the raw path is misbehaving and you just want pictures. |
-| `--chunk` | 8 | Every this many captures, run what has been caught so far through the detector and print the count, so a long walk is not silent. Costs a short pause in capture each time. **0** turns it off if you would rather capture without interruption. |
+| `--chunk` | 8 | Every this many captures, run what has been caught so far through the detector and print the count, so a long walk is not silent. Runs on its own thread, so capture never waits for it; a check that cannot finish before the next one is due is replaced by it, and the console says so. **0** turns it off. |
 
 Watch the **seconds per capture** line in stage 2. Under 1 s means you can walk
 and capture. Several seconds means use `--period` and stop at points.

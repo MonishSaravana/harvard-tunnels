@@ -225,7 +225,7 @@ The detector runs on every frame. A finding does not: placing a hot region in
 the world needs depth, and a place needs sightings from several frames
 clustered together. So the list is produced by re-running the whole pipeline —
 detect, place, cluster, address — over everything captured so far, and that
-happens **every eight captures** by default, from the capture loop.
+happens **every eight captures** by default, on a worker thread.
 
 Two consequences, both measured on the classroom fixture rather than
 estimated:
@@ -242,11 +242,27 @@ estimated:
 adding to a result. Detection alone is about 22 ms a frame, so almost all of
 that is re-detection of frames already detected.
 
-**It is paid out of the capture loop.** Nothing here runs on a worker the way
-the live map does, so the walk pauses for the length of that pass. At one
-second a capture, a six-second pause every eight captures is most of a minute
-over a forty-frame run, and worse on a longer one. Setting *check findings
-every* to 0 turns it off and the findings then appear once, at the end.
+**It is not paid out of the capture loop.** It used to be: the pass ran
+between one frame and the next, so at one second a capture a six-second pause
+every eight captures was most of a minute of a forty-frame run standing still,
+and worse the longer you walked. It now runs on its own thread, the way the
+live map does, and the capture loop hands over a snapshot of the frame list
+and carries on.
+
+What that changes is where the time goes, not how much of it there is. The
+pass still takes what the table says, so on a long run it stops finishing
+inside the gap between checks. When that happens the newer snapshot replaces
+the waiting one rather than queuing behind it — a waiting snapshot is strictly
+contained in the one that would replace it, so running both would spend a
+whole pass computing an answer that was already out of date. Checks lost that
+way leave no gap, because every pass starts from every frame captured so far,
+and the findings panel says how many have been overtaken rather than letting
+the list quietly stop being current. The diagnostics row *last check* gives
+the measured seconds and the frames they covered, which is what says whether
+eight is still a sensible interval for the run you are on.
+
+Setting *check findings every* to 0 turns it off and the findings then appear
+once, at the end.
 
 A finding is also not final until the run is. Each pass re-derives everything
 from scratch, so numbering can change, two places can merge into one as a
