@@ -330,9 +330,18 @@ class HiddenStaysHiddenTests(unittest.TestCase):
             offenders, [],
             "a class sets display and would render while the element is hidden")
 
-    def test_the_driving_panel_is_one_of_those_classes(self):
-        """Named, so the specific regression cannot come back unnoticed."""
-        self.assertIn("panel", self.hidden_classes())
+    def test_the_driving_controls_are_one_of_those_classes(self):
+        """Named, so the specific regression cannot come back unnoticed.
+
+        The driving block was a panel and is now part of the strip, so the
+        class carrying it changed. Nothing else about the trap did: it still
+        ships hidden, its class still sets display, and the read-only console
+        must still never render it. The panel guard is asserted alongside,
+        because the board hides panels at runtime even though none of them
+        ships hidden in the markup.
+        """
+        self.assertIn("skeys", self.hidden_classes())
+        self.assertIn(".skeys[hidden]", self.css)
         self.assertIn(".panel[hidden]", self.css)
 
 
@@ -370,10 +379,17 @@ class ScriptSelectorTests(unittest.TestCase):
         self.assertEqual(missing, [],
                          "the script reaches for an id the page does not have")
 
-    def test_the_layout_buttons_are_reachable(self):
-        """The specific breakage above, named so it cannot come back quietly."""
+    def test_the_view_cells_are_reachable(self):
+        """The specific breakage above, named so it cannot come back quietly.
+
+        The chips this used to pin are gone: choosing which view is large is
+        done by clicking the view, so the picture is the control and `.cell`
+        is the selector that has to keep matching. The chips that remain —
+        the findings filter — are covered by the general check above.
+        """
+        self.assertIn('class="cell', self.page)
+        self.assertIn("querySelectorAll('.cell')", self.script)
         self.assertIn('class="chip-btn', self.page)
-        self.assertIn("querySelectorAll('.chip-btn[data-layout]')", self.script)
 
 
 class RememberedSettingsTests(unittest.TestCase):

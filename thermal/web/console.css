@@ -118,29 +118,93 @@ button { cursor: pointer; }
 .dot.bad { background: var(--stop); }
 
 /* ---------- layout ---------- */
-/* Three columns: what you are doing, what the robot sees, and what was found.
-   The map moved out of the first column and into the third, beside the list,
-   because the two are one question — a row picked in the list is a mark on the
-   map — and because in a 340px column the plan view was 300px of mostly
-   nothing. */
+/* Two areas. On the left, where things are: the room in 3D over the plan view
+   and the list of places. Those three are one question asked three ways and
+   are linked — a row picked in the list is a mark on both maps — so they are
+   read together rather than toggled between. On the right, what the robot
+   sees over the record of what was written.
+
+   The 3D view spans both left columns because it is the one picture that
+   wants the width, and the plan and the list beneath it are each about half
+   of what it has.
+
+   Panels are placed by area rather than wrapped in columns: the dashboard
+   lifts each one out of the grid and positions it absolutely, so a wrapper
+   between them and the grid would have nothing to position against. */
 main {
   display: grid;
-  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr) minmax(270px, 360px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.18fr);
+  grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-areas:
+    "room room  cams"
+    "plan found rec";
   gap: 10px;
   padding: 10px 12px;
   flex: 1;
   min-height: 0;
 }
-.col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.col.side, .col.find { overflow-y: auto; overflow-x: hidden; }
-.col.main { overflow: hidden; }
+#mapwrap   { grid-area: room; }
+#telemetry { grid-area: plan; }
+#findings  { grid-area: found; }
+#dock      { grid-area: cams; }
+#record    { grid-area: rec; }
 
-/* Three columns hold all the way down to the stacking breakpoint below. The
-   first attempt put the third column under the first between 1000 and 1280px,
-   and the row it got was sized `auto` against a side column 642px tall: the
-   findings panel was dealt 43px and hid the other 363. Narrowing all three
-   columns instead keeps every panel whole, and the camera dock — the only one
-   that really wants the width — still has 440px at 1024. */
+/* ---------- the strip ---------------------------------------------------
+   One band across the top holding everything an operator touches or watches
+   while a run is going: the run control, the keys that move the robot on the
+   console that can move it, the numbers, and the stop. None of it is in a
+   panel, because a panel can be dragged somewhere else or hidden, and the
+   control that stops Spot may not be either of those things.
+
+   The two controls that read as "stop" sit at opposite ends on purpose: End
+   recording is beside the run summary it belongs to, and STOP is alone on the
+   right with nothing to mis-click it for. */
+.strip {
+  display: flex; align-items: center; gap: 18px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  flex: none; flex-wrap: wrap;
+}
+.sgo { display: flex; align-items: center; gap: 12px; flex: none; }
+.sgo button { flex: none; }
+.swho { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.3; }
+.swho .muted { font-size: 11px; }
+
+.skeys[hidden] { display: none; }
+.skeys {
+  display: flex; align-items: center; gap: 12px; flex: none;
+  padding-left: 18px; border-left: 1px solid var(--line);
+}
+.skeys .keypad { margin-bottom: 0; width: 132px; }
+.skeyside { display: flex; flex-direction: column; gap: 4px; min-width: 210px; }
+.skeyside .row { gap: 8px; }
+.skeyside .tip { margin: 0; max-width: 46ch; }
+
+.svitals { flex: 1 1 320px; min-width: 240px; }
+.svitals .numbers { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.svitals .num { padding: 5px 8px; }
+.svitals .num .n { font-size: 15px; }
+.svitals .progress { margin-top: 6px; }
+
+.sstop { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+/* Bigger than the buttons beside it, because it is the one that has to be
+   found without looking for it. */
+.sstop .estopbtn { padding: 11px 26px; font-size: 14px; }
+
+/* The safety copy, full width under the strip. It is about the two controls
+   above it, so it may not live in a panel that can be hidden. */
+.stripsay {
+  padding: 7px 14px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  flex: none;
+  display: grid; gap: 3px;
+}
+.stripsay p { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.stripsay #estop-say { color: var(--text); }
+.stripsay .tip { margin: 0; }
+.stripsay .explain[hidden] { display: none; }
 
 /* ---------- panel cards ---------- */
 /* Before the background: a panel the script hid must stay hidden. `display`
@@ -192,14 +256,6 @@ main {
 .tab.ghost.on { background: var(--accent-dim); border-color: rgba(53,208,127,.4); color: var(--accent); }
 .tab[hidden] { display: none; }
 .tab .count { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
-.pmenu { margin-left: auto; color: var(--subtle); background: none; border: 0; padding: 2px 5px; border-radius: 2px; }
-.pmenu:hover { color: var(--text); background: var(--raise); }
-
-/* ---------- the run panel ---------- */
-.sumline { display: flex; flex-direction: column; gap: 2px; margin-bottom: 9px; }
-.sumline span:first-child { font-weight: 600; }
-.sumline .muted { color: var(--subtle); font-size: 12px; }
-.go { display: flex; gap: 8px; }
 button.primary, button.danger, button.ghostbtn {
   border: 1px solid var(--line-2); border-radius: 2px; padding: 9px 16px;
   font-weight: 600; background: var(--raise);
@@ -211,21 +267,9 @@ button.danger:hover:not(:disabled) { background: var(--stop-hover); }
 button.ghostbtn:hover { background: var(--panel-2); color: var(--text); }
 button.small { padding: 6px 12px; font-size: 12px; }
 button:disabled { opacity: 0.45; cursor: default; }
-#start, #stop, #stop-top { flex: 1; }
-.estop {
-  margin: 11px 0 0; padding: 9px 11px;
-  border: 1px solid var(--line-2); border-left: 3px solid var(--target);
-  border-radius: 2px; background: var(--panel-2);
-  color: var(--muted); font-size: 11.5px;
-}
-.estop b { color: var(--text); }
-.estop p { margin: 0; }
-.estop .row { margin-top: 8px; }
-.estop .tip.bad { color: var(--error); }
-/* The card changes edge with the state, because the three states mean very
-   different things to somebody glancing at it: nothing held, holding, cut. */
-#estop-card.held { border-left-color: var(--accent); }
-#estop-card.cut { border-left-color: var(--stop); }
+/* An error from the E-stop endpoint is written over the tip below the strip,
+   where the rest of what it does is already said. */
+.stripsay .tip.bad { color: var(--error); }
 
 /* ---------- the E-stop, in the rail ---------- */
 .estopchip .dot.good { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
@@ -284,24 +328,28 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .chip-btn:hover { background: var(--panel-2); color: var(--text); }
 .chip-btn.on { background: var(--accent-dim); color: var(--accent); border-color: rgba(53,208,127,.4); font-weight: 600; }
-#single-pick { width: auto; padding: 4px 8px; font-size: 11px; }
 
-/* Two thirds to the overlay. It is the view that gets read, and since the
-   field of view was corrected it carries nearly the whole scene rather than a
-   centre crop — which is a better argument for the weighting than the one
-   originally made for it. */
-.grid {
+/* One view across the top and the other three under it. The large one used
+   to be two thirds of a side-by-side split, which gave the overlay a column
+   rather than the panel, and the three others a third of the width each to
+   stack in. Full width above its own row reads better and is what the panel
+   is for: you look at one picture and keep the others in the corner of your
+   eye.
+
+   Which one is large is chosen by clicking it. The dropdown that used to do
+   that, and the pair of chips beside it, were two more controls for a thing
+   the picture itself is the obvious target for. */
+.shots {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) minmax(74px, 0.4fr);
   gap: 8px;
   flex: 1;
   min-height: 0;
   padding-bottom: 12px;
 }
-.cell.lead { grid-row: 1 / 4; }
-.grid.one { grid-template-columns: 1fr; grid-template-rows: 1fr; }
-.grid.one .cell.lead { grid-row: auto; }
+.shots .cell { grid-row: 2; cursor: pointer; }
+.shots .cell.lead { grid-row: 1; grid-column: 1 / -1; cursor: default; }
 .cell { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cell[hidden] { display: none; }
 .shot {
@@ -374,21 +422,68 @@ button:disabled { opacity: 0.45; cursor: default; }
 #files .fname { font: 11.5px/1.5 var(--mono); color: var(--text); flex: none; width: 150px; }
 #files .fwhat { color: var(--subtle); font-size: 12px; }
 
-/* ---------- the map ---------- */
+/* ---------- the maps ---------- */
+/* The two views are no longer a toggle. They were, and the 3D one was found
+   twice by nobody looking for it, which is a fact about the control: a view
+   behind a chip is a view you have to already know about. They answer the
+   same question differently — the 3D view shows what the room is, the plan
+   shows where in it you are — so they are both on screen and both linked to
+   the list beside them. */
 #map, #cloud {
   width: 100%;
   background: var(--canvas); border: 1px solid var(--line);
   border-radius: 2px; display: block;
 }
-/* The plan keeps its aspect: nothing resizes its backing store. */
-#map { height: auto; max-height: 32vh; }
+/* Neither keeps the aspect its attributes were written with. Both fit their
+   content to whatever canvas they are given, and both now size the backing
+   store from the box, so the size comes from the layout below rather than
+   from the numbers in the markup. */
+
+/* The plan panel stacks three things that are each about this frame or this
+   walk: where the robot has been, how close the two ceilings are, and the
+   shape of the comparison the detector is making right now. */
+/* `flex: 1` and not only `display: flex`: without it the body sizes to its
+   content inside a panel that is taller than that, and the map below is
+   handed its minimum rather than the room going spare. */
+.planbody {
+  display: flex; flex-direction: column; gap: 9px;
+  flex: 1; min-height: 0; overflow-y: auto;
+}
+/* The plan gives way to the histogram rather than pushing it out of the
+   panel, which is what happened first: it kept its drawn aspect at any
+   width, took 272px of a 290px body, and the histogram sat below the fold of
+   a panel nothing said could scroll. `flex-basis: 0` rather than a height,
+   because a canvas told `height: auto` derives one from the backing store it
+   has just been given and the two chase each other down to a strip. */
+.planbody #map { flex: 1 1 0; min-height: 64px; max-height: none; }
+.histwrap { flex: none; }
+.histhead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.histhead .k {
+  color: var(--subtle); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.histhead .muted { font-size: 11px; }
 /* The 3D view must not. It sizes its backing store from its own displayed
    height, and with `height: auto` that height came back from the attribute
    ratio it had just written — a loop that shrank the canvas a little more on
    every redraw until it was a 72px strip. An explicit height breaks it. */
-#cloud { height: 248px; }
-body.free .mapwrap .pbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-body.free #cloud { height: auto; flex: 1 1 auto; min-height: 140px; }
+/* The 3D view must not keep its aspect. It sizes its backing store from its
+   own displayed height, and with `height: auto` that height came back from
+   the attribute ratio it had just written — a loop that shrank the canvas a
+   little more on every redraw until it was a 72px strip. Filling its panel
+   from a flex parent breaks the loop the same way an explicit height did,
+   and lets the picture have the whole area it was given. */
+.mapwrap .pbody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* One line, and on the same row as the panel's name. `max-width` alone was
+   not enough: the header wraps, so a note too wide for what is left of the
+   row moved to a second row of its own and took 31px off the picture the
+   header is about. Sharing the row and truncating is the trade — these two
+   notes are short, and both panels carry their key inside the canvas. */
+.mapwrap .tabnote, .plan .tabnote {
+  max-width: none; flex: 1 1 0; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#cloud { height: auto; flex: 1 1 auto; min-height: 140px; }
 /* Both set display by id, which beats the user agent's [hidden] rule exactly
    as .panel did. The guard added for that walks classes, so an element styled
    by its id slips past it: the plan canvas kept rendering under the 3D view. */
@@ -474,31 +569,42 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 /* ---------- while a run is going ---------- */
 /* The prose that has already been read gives its space back. Nothing that says
    what a control does is removed. */
-body.running #drive-note,
-body.running .mapwrap .tip { display: none; }
+body.running #drive-note { display: none; }
 
 /* ---------- small windows ---------- */
 /* Below this, one screen stops being possible and scrolling is the honest
    answer. The laptop case above is the one that matters in the room. */
 @media (max-width: 1000px), (max-height: 620px) {
   body { height: auto; overflow: auto; }
-  main { grid-template-columns: minmax(0, 1fr); }
-  .col.side, .col.main, .col.find { overflow: visible; }
-  .findbody { overflow: visible; }
-  #map, #cloud, #hist { max-height: none; }
-  .grid { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
-  .cell.lead { grid-row: auto; grid-column: 1 / 3; }
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "room" "plan" "found" "cams" "rec";
+  }
+  .findbody, .planbody { overflow: visible; }
+  #hist { max-height: none; }
+  /* Stacked, neither canvas has a panel height to fill — the panels are as
+     tall as their contents — so both go back to being told one. Left as
+     flex items they are handed their minimum and draw a sliver. */
+  .mapwrap .pbody, .planbody { display: block; }
+  #cloud { flex: none; height: 300px; }
+  .planbody #map { flex: none; height: 250px; }
+  .histwrap { margin-top: 9px; }
+  .shots { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+  .shots .cell { grid-row: auto; }
+  .shots .cell.lead { grid-row: auto; grid-column: 1 / 3; }
   .shot { aspect-ratio: 4 / 3; flex: none; }
   .tabbody { position: static; min-height: 240px; }
   .pane { position: static; max-height: 320px; }
   .tabnote { max-width: none; margin-left: 0; width: 100%; }
   .knobgrid { grid-template-columns: 1fr; }
   .numbers { grid-template-columns: repeat(2, 1fr); }
+  .svitals .numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .strip { gap: 12px; }
+  .skeys { padding-left: 0; border-left: 0; }
+  .sstop { margin-left: 0; }
 }
-@media (max-height: 860px) {
-  #map { max-height: 24vh; }
-  #cloud { height: 196px; }
-}
+
 
 /* ---------- the board ---------- */
 /* Untouched, the page is the three-column grid above, which is the layout
@@ -507,11 +613,14 @@ body.running .mapwrap .tip { display: none; }
    class and the grid returns, which is why the reset is known to fit rather
    than having to be made to. */
 body.free main { display: block; position: relative; }
-body.free .col { display: contents; }
+/* Free placement overrides the grid areas above, which are a placement in a
+   grid this mode has stopped being. */
+body.free #mapwrap, body.free #telemetry, body.free #findings,
+body.free #dock, body.free #record { grid-area: auto; }
 body.free .panel { position: absolute; margin: 0; }
 body.free .panel.dragging { z-index: 5; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55); }
 body.free .phead { cursor: move; }
-body.free .dock, body.free .record, body.free .findings, body.free .spread { flex: 1 1 auto; }
+body.free .dock, body.free .record, body.free .findings, body.free .plan { flex: 1 1 auto; }
 
 /* The corner. On every panel in both modes, so the affordance does not
    appear only after you have already discovered the thing it affords. */
@@ -529,8 +638,6 @@ body.free .dock, body.free .record, body.free .findings, body.free .spread { fle
   font-size: 15px; line-height: 1; padding: 0 2px; border-radius: 2px;
 }
 [data-panel-hide]:hover { color: var(--text); background: var(--raise); }
-/* The gear already claims the right-hand end of the Run header. */
-#setup [data-panel-hide] { margin-left: 4px; }
 
 .panelmenu[hidden] { display: none; }
 .panelmenu {
@@ -560,8 +667,6 @@ body.free .dock, body.free .record, body.free .findings, body.free .spread { fle
    is listed, and the suite checks the list rather than trusting it. */
 .gauges[hidden], .probe[hidden], .crosshair[hidden], .scale[hidden] { display: none; }
 
-.spread { flex: none; }
-.spread .pbody { padding: 8px 12px 10px; }
 #hist {
   width: 100%; height: 86px; display: block;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 2px;
@@ -569,7 +674,7 @@ body.free .dock, body.free .record, body.free .findings, body.free .spread { fle
 @media (max-height: 860px) { #hist { height: 66px; } }
 
 /* ---------- the heat ceilings ---------- */
-.gauges { display: grid; gap: 7px; margin-top: 11px; }
+.gauges { display: grid; gap: 7px; }
 .gauge .grow { display: flex; justify-content: space-between; align-items: baseline; }
 .gauge .gname { color: var(--subtle); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; }
 .gauge .gval { font: 600 11.5px/1 var(--mono); color: var(--muted); }

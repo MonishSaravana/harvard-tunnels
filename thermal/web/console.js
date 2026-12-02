@@ -30,7 +30,11 @@ const FILE_NOTES = {
 let place = 'room';
 let lastFrame = '';
 let polling = null;
-let layout = 'grid';
+/* Which view is the large one. Every view is on screen either way, so this
+ * decides size rather than visibility — and the three small ones are still
+ * worth fetching, because the point of having them is seeing something
+ * change in one. */
+let lead = 'overlay';
 
 /* ---------- talking to the server ---------- */
 
@@ -193,10 +197,29 @@ function drawStages(state) {
   }
 }
 
+/* The two maps used to be one panel behind a plan/3D toggle, and the 3D view
+ * went unfound twice by the person who asked for it. That is a fact about the
+ * control: a view behind a chip is a view you have to already know is there.
+ * They are two panels now and both are drawn, because they answer the same
+ * question differently — what the room is, and where in it you are. */
 function drawMap(state) {
   const canvas = $('map');
   const context = canvas.getContext('2d');
-  const { width, height } = canvas;
+  // The backing store follows the box. It used to keep the aspect its
+  // attributes were written with, which was fine when the plan had a panel
+  // to itself and wrong once it shared one: at 400px wide it claimed 272px
+  // of a 290px body and pushed the histogram below a fold nothing said was
+  // there. Everything below fits the walk to the canvas with one scale for
+  // both axes, so the shape of the canvas is free to change.
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = canvas.clientWidth || 560;
+  const height = canvas.clientHeight || 380;
+  if (canvas.width !== Math.round(width * ratio)
+      || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
   const route = state.route || [];
   const marks = state.marks || [];
@@ -325,49 +348,19 @@ async function loadView(kind, element) {
   }
 }
 
-/* Which cells are on screen, and therefore which views are worth fetching. */
+/* Which cells are on screen, and therefore which views are worth fetching.
+ * All of them now: one is large and the rest are small, and a thumbnail that
+ * never updates is worse than no thumbnail. */
 function shownViews() {
-  if (layout === 'one') return [$('single-pick').value];
   return ['visual', 'thermal', 'overlay', 'depth'];
 }
 
-/* The point cloud used to be a fifth camera stream, reachable only by choosing
- * "One large" and then finding it in a dropdown. It is a map, so it lives in
- * the map panel behind a plan/3D toggle, where someone looking for a map
- * looks. */
-/* The 3D view is what this panel opens on. It was behind a chip defaulting to
- * the plan, and the room went unfound twice by the person who asked for it —
- * which is a fact about the control, not about them. The plan is still one
- * click away and is the better view for reading an address off. */
-let mapMode = 'cloud';
-
-function applyMapMode() {
-  for (const button of document.querySelectorAll('[data-mapmode]')) {
-    button.classList.toggle('on', button.dataset.mapmode === mapMode);
-  }
-  const cloud = mapMode === 'cloud';
-  $('map').hidden = cloud;
-  $('cloud').hidden = !cloud;
-  $('cloud-count').hidden = !cloud;
-  $('cloud-note').hidden = !cloud;
-  $('map-note').hidden = cloud;
-  if (cloud) drawCloud();
-}
-
-function applyLayout() {
-  $('grid').classList.toggle('one', layout === 'one');
-  const shown = shownViews();
+/* Which view is drawn large. Everything else is a thumbnail of the same
+ * size, and clicking one of those is how the large one changes. */
+function applyLead() {
   for (const cell of document.querySelectorAll('.cell')) {
-    cell.hidden = !shown.includes(cell.dataset.view);
+    cell.classList.toggle('lead', cell.dataset.view === lead);
   }
-  // Scoped to the dock's own chips: the map panel's plan/3D pair share the
-  // class, and an unscoped query here switched them off.
-  for (const button of document.querySelectorAll('[data-layout]')) {
-    button.classList.toggle('on', button.dataset.layout === layout);
-  }
-  $('single-pick').hidden = layout !== 'one';
-  lastFrame = '';          // force a refetch of whatever just became visible
-  poll();
 }
 
 function drawViews(state) {
@@ -783,7 +776,6 @@ function drawState(state) {
   $('start').hidden = state.running;
   $('start').disabled = state.running;
   $('stop').hidden = !state.running;
-  $('stop-top').hidden = true;
   for (const node of document.querySelectorAll('#setup-form input, #setup-form select, #place button')) {
     node.disabled = state.running;
   }
@@ -800,7 +792,8 @@ function drawState(state) {
   drawStages(state);
   drawFindings(state);
   drawDiagnostics(state);
-  if (mapMode === 'cloud') drawCloud(); else drawMap(state);
+  drawCloud();
+  drawMap(state);
   drawViews(state);
   drawResult(state);
   // The pictures are fetched only when they are on screen; the numbers behind
@@ -914,7 +907,7 @@ function findingRow(mark, state) {
   row.addEventListener('click', () => {
     pickedFinding = pickedFinding === mark.n ? null : mark.n;
     if (lastState) drawFindings(lastState);
-    if (mapMode !== 'cloud' && lastState) drawMap(lastState);
+    if (lastState) drawMap(lastState);
   });
   return row;
 }
@@ -1303,13 +1296,6 @@ function startPolling() {
 
 /* ---------- wiring ---------- */
 
-for (const button of document.querySelectorAll('[data-mapmode]')) {
-  button.addEventListener('click', () => {
-    mapMode = button.dataset.mapmode;
-    applyMapMode();
-  });
-}
-
 for (const button of document.querySelectorAll('#place button')) {
   button.addEventListener('click', () => {
     choosePlace(button.dataset.place);
@@ -1372,10 +1358,9 @@ for (const tab of document.querySelectorAll('.tab[data-tab]')) {
   tab.addEventListener('click', () => showTab(tab.dataset.tab));
 }
 
-for (const opener of ['open-setup', 'open-setup-2']) {
-  const node = $(opener);
-  if (node) node.addEventListener('click', () => showSetup(true));
-}
+// One opener now. The second was the gear on the Run panel's header, and the
+// Run panel has become the strip, where the rail's gear is already in reach.
+$('open-setup').addEventListener('click', () => showSetup(true));
 $('sheet-later').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
 $('sheet-done').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
 $('sheet-backdrop').addEventListener('click', () => { setupDismissed = true; showSetup(false); });
@@ -1385,19 +1370,6 @@ document.addEventListener('keydown', (event) => {
     showSetup(false);
   }
 });
-
-$('stop-top').addEventListener('click', () => $('stop').click());
-
-// `.chip-btn`, not `.chip`: the port renamed these buttons and `.chip` now
-// means the rail's status pills, which have no data-layout. Binding the old
-// selector left All four / One large doing nothing, silently.
-for (const button of document.querySelectorAll('.chip-btn[data-layout]')) {
-  button.addEventListener('click', () => {
-    layout = button.dataset.layout;
-    applyLayout();
-  });
-}
-$('single-pick').addEventListener('change', applyLayout);
 
 for (const button of document.querySelectorAll('.chip-btn[data-findfilter]')) {
   button.addEventListener('click', () => {
@@ -1417,19 +1389,15 @@ const probeHost = $('cell-thermal').querySelector('.shot');
 probeHost.addEventListener('mousemove', probeAt);
 probeHost.addEventListener('mouseleave', hideProbe);
 
-/* Clicking a view enlarges it, and clicking the enlarged one goes back. The
- * dropdown did this already, which meant choosing "One large" and then finding
- * the view in a select — two controls for a thing the picture itself is the
- * obvious target for. */
+/* Clicking a small view makes it the large one. This used to be a dropdown
+ * beside a pair of chips — three controls for a thing the picture itself is
+ * the obvious target for — and clicking the large one collapsed every view to
+ * a thumbnail, which is a state nobody wants to be in. */
 for (const cell of document.querySelectorAll('.cell')) {
   cell.addEventListener('click', () => {
-    if (layout === 'one') {
-      layout = 'grid';
-    } else {
-      layout = 'one';
-      $('single-pick').value = cell.dataset.view;
-    }
-    applyLayout();
+    if (cell.dataset.view === lead) return;
+    lead = cell.dataset.view;
+    applyLead();
   });
 }
 
@@ -1659,8 +1627,9 @@ function drawEstop(state) {
 
   // Two entry points share this page and only one of them can move the
   // robot. The markup carries the read-only wording, which is what that
-  // console needs and a false claim on the other, directly above the keys
-  // that move Spot.
+  // console needs and a false claim on the other — and it was a false claim
+  // sitting directly above the keys that move Spot once the controls moved
+  // into the strip.
   $('railnote').textContent = DRIVING
     ? held
       ? 'Drives and records, and holds an E-stop. Closing this page drops a standing robot.'
@@ -1752,12 +1721,12 @@ $('estop-release').addEventListener('click', async () => {
  * Panels can be moved, resized and hidden, and the arrangement is remembered.
  *
  * The default is deliberately not a free layout. Untouched, the page is the
- * three-column grid it has always been, which is the layout that was measured
- * to hold one screen at every size that matters. The first drag or resize
- * switches to free placement, seeded from exactly where the panels already
- * are, so nothing jumps under the pointer. "Put everything back" throws the
- * saved arrangement away and returns to the grid — which is why the reset is
- * guaranteed to fit one screen rather than having to be made to.
+ * grid above, which is the arrangement measured to hold one screen at every
+ * size that matters. The first drag or resize switches to free placement,
+ * seeded from exactly where the panels already are, so nothing jumps under
+ * the pointer. "Put everything back" throws the saved arrangement away and
+ * returns to the grid — which is why the reset is guaranteed to fit one
+ * screen rather than having to be made to.
  *
  * Hiding is where the `[hidden]` trap lives: a rule that sets `display` on a
  * class or an id beats the user agent's, and `element.hidden === true` is not
@@ -1765,10 +1734,16 @@ $('estop-release').addEventListener('click', async () => {
  * driving panel rendered on the read-only console, and the suite checks the
  * list rather than trusting it.
  */
-const BOARD_KEY = 'thermal-console-board-v1';
-const PANELS = [['setup', 'Run'], ['drive', 'Driving'], ['telemetry', 'Telemetry'],
-                ['dock', 'Camera streams'], ['spread', 'This frame'],
-                ['record', 'Record'], ['mapwrap', 'Map'], ['findings', 'Findings']];
+/* The key carries a version because a saved arrangement is a set of pixel
+ * boxes for a set of panel ids. The run and driving panels became the strip
+ * and the histogram moved into the plan panel, so an arrangement saved under
+ * the old key places panels that are gone and leaves the new ones stacked at
+ * the origin. Bumping it is the honest way to retire one: the old value is
+ * left where it is rather than read and half-understood. */
+const BOARD_KEY = 'thermal-console-board-v2';
+const PANELS = [['mapwrap', 'The room'], ['telemetry', 'From above'],
+                ['findings', 'Findings'], ['dock', 'Camera streams'],
+                ['record', 'Record']];
 const PANEL_MIN = {width: 220, height: 92};
 let board = {free: false, panels: {}};
 
@@ -1791,16 +1766,12 @@ function boardSave() {
   }
 }
 
-/* Which panels exist on this page. Driving is absent on the read-only entry
- * point, and a menu offering to show a panel that is not here would be worse
- * than one that does not mention it. */
+/* Which panels exist on this page. Driving used to be one and is now part of
+ * the strip, which is why this no longer has to reason about it: the strip is
+ * not arrangeable, and the control that stops Spot is not something a saved
+ * arrangement may put somewhere else or hide. */
 function boardPanels() {
-  return PANELS.map(([id, name]) => [id, name, $(id)])
-    // Driving exists in the markup on every entry point and is shown only by
-    // the one that can move the robot. Listing it here on the read-only
-    // console would offer a tick that cannot do anything, and a control that
-    // does nothing when you use it is worse than one that is not there.
-    .filter(([id, , node]) => node && (id !== 'drive' || DRIVING));
+  return PANELS.map(([id, name]) => [id, name, $(id)]).filter(([, , node]) => node);
 }
 
 /* Free placement is in pixels, so an arrangement made on a wide screen is
@@ -1819,10 +1790,7 @@ function boardApply() {
   const room = main.getBoundingClientRect().width;
   for (const [id, , node] of boardPanels()) {
     const saved = board.panels[id] || {};
-    // Driving ships hidden and is shown by its own entry point, so the board
-    // may hide it but must never be the thing that shows it.
-    if (saved.hidden) node.hidden = true;
-    else if (id !== 'drive' || DRIVING) node.hidden = false;
+    node.hidden = Boolean(saved.hidden);
     if (boardFits() && !node.hidden && typeof saved.x === 'number') {
       // Pulled back into view if the window has narrowed since, so a panel
       // cannot end up somewhere there is no way to grab it from.
@@ -1886,9 +1854,8 @@ function boardMenu() {
  * size has to be told. Cheap, and only on the way out of a drag. */
 function boardRedraw() {
   drawHistogram();
-  if (lastState) {
-    if (mapMode === 'cloud') drawCloud(); else drawMap(lastState);
-  }
+  drawCloud();
+  if (lastState) drawMap(lastState);
 }
 
 function boardPointer(event) {
@@ -2010,11 +1977,11 @@ document.addEventListener('click', (event) => {
 
 choosePlace('room');
 drawHistogram();
-// Called rather than assumed: the markup ships with one of the two canvases
-// hidden and the chips set to match, and a default changed in the script
-// without changing both would otherwise render two maps on top of each other.
-applyMapMode();
-applyLayout();
+drawCloud();
+// Called rather than assumed: the markup marks one cell as the large one and
+// so does this file, and a default changed in one without the other would
+// leave two cells claiming the top row or none claiming it.
+applyLead();
 boardSetUp();
 applyRemembered();
 startPolling();
