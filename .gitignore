@@ -19,6 +19,12 @@
 *.p12
 *.pfx
 
+# Third-party footage downloaded to drive the simulated thermal channel. The
+# TUM RGB-D sequences are CC BY 4.0, but they are someone else's recordings of
+# someone else's rooms and they are not redistributed from here. docs/footage.md
+# says how to fetch them.
+/data/
+
 # Run output, recordings and camera captures
 /runs/
 /output/

@@ -265,7 +265,8 @@ def _layout():
     return figure, plan, trace, listing
 
 
-def save_overview(run, path: Path, *, simulated: bool = True) -> Path:
+def save_overview(run, path: Path, *, simulated: bool = True,
+                  provenance: str | None = None) -> Path:
     """A still of the run, drawn from what the system decided and nothing else.
 
     Reported findings and findings a plausibility check set aside are the two
@@ -287,7 +288,11 @@ def save_overview(run, path: Path, *, simulated: bool = True) -> Path:
 
     reported = len(run.reported_findings)
     aside = len(run.suppressed_findings)
-    provenance = "simulated run" if simulated else "captured on a robot"
+    # `provenance` is spelled out by callers whose run is neither wholly
+    # simulated nor wholly captured: a thermal channel invented over real
+    # RGB-D footage is both, and a caption saying either one is wrong.
+    if provenance is None:
+        provenance = "simulated run" if simulated else "captured on a robot"
     _plan_panel(plan, run, styles,
                 f"{run.scene_name}: {reported} "
                 f"{'place' if reported == 1 else 'places'} to look at from "
@@ -372,6 +377,7 @@ def _room_cloud(run, stride: int = 9):
 
 
 def save_map_view(run, path: Path, *, simulated: bool = True,
+                  provenance: str | None = None,
                   elevation_deg: float = 18.0, azimuth_deg: float = -72.0) -> Path:
     """A still of the 3D map: mapped surfaces, the walk, and where the heat is.
 
@@ -459,8 +465,9 @@ def save_map_view(run, path: Path, *, simulated: bool = True,
         plan.spines[edge].set_visible(False)
 
     reported = len(run.reported_findings)
-    provenance = ("simulated room, no robot involved" if simulated
-                  else "built from robot captures")
+    if provenance is None:
+        provenance = ("simulated room, no robot involved" if simulated
+                      else "built from robot captures")
     figure.suptitle(
         f"{run.scene_name}: the map built while walking "
         f"{run.route_length_m:.1f} m  -  {reported} "
@@ -502,7 +509,8 @@ def _room_box(axis, points: np.ndarray, track: np.ndarray) -> None:
     axis.set_box_aspect(tuple(np.maximum(high - low, 0.1)))
 
 
-def save_thermal_frame(thermal, path: Path) -> tuple[Path, float, float, bool]:
+def save_thermal_frame(thermal, path: Path, *,
+                       title: str | None = None) -> tuple[Path, float, float, bool]:
     """One thermal frame as a picture, with a scale on it.
 
     This is the picture that answers "does the camera work at all". It needs no
@@ -521,7 +529,11 @@ def save_thermal_frame(thermal, path: Path) -> tuple[Path, float, float, bool]:
     drawn = axis.imshow(values, cmap="inferno", vmin=low, vmax=max(high, low + 1e-3))
     axis.set_xticks([])
     axis.set_yticks([])
-    axis.set_title(f"what the thermal camera sees  ({values.shape[1]}x{values.shape[0]})")
+    # Spelled out by callers for whom the default sentence is not true. A run
+    # over recorded RGB-D has no thermal camera in it at all, and a picture
+    # captioned as one would be the one false thing in the whole output.
+    axis.set_title(title.format(w=values.shape[1], h=values.shape[0]) if title else
+                   f"what the thermal camera sees  ({values.shape[1]}x{values.shape[0]})")
     bar = figure.colorbar(drawn, ax=axis, fraction=0.046, pad=0.03)
     bar.set_label("degrees C" if celsius else "relative brightness, not temperature")
     hottest = np.unravel_index(int(values.argmax()), values.shape)
@@ -730,4 +742,68 @@ def save_stitched_map(stitched, path: Path) -> Path:
     listing.text(0.0, 1.0, "\n".join(lines) or "no places to show",
                  transform=listing.transAxes, va="top", ha="left", fontsize=8.0,
                  family="monospace", color="#2d3340")
+    return _write_figure(figure, path)
+
+
+def save_pipeline_strip(frame, detections, path: Path, *, note: str = "") -> Path:
+    """One frame at all four stages, so the whole chain is visible at once.
+
+    Written for runs over real RGB-D footage, where the question a picture has
+    to answer first is which half of it was measured. The two panels on the
+    left were recorded by a camera. The two on the right were computed: a
+    thermal field invented from the geometry on the left, and what the detector
+    makes of it. Saying so on the figure is the point of the figure.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    from .frames import CELSIUS
+
+    rgbd = frame.require_rgbd()
+    values = frame.thermal.values
+    celsius = frame.thermal.units == CELSIUS
+    figure, axes = plt.subplots(2, 2, figsize=(11.5, 8.0))
+    for axis in axes.ravel():
+        axis.set_xticks([])
+        axis.set_yticks([])
+
+    axes[0][0].imshow(rgbd.rgb)
+    axes[0][0].set_title("1. colour, as recorded", fontsize=11)
+
+    depth = np.where(rgbd.depth_m > 0, rgbd.depth_m, np.nan)
+    drawn = axes[0][1].imshow(depth, cmap="viridis")
+    measured = float((rgbd.depth_m > 0).mean())
+    axes[0][1].set_title(f"2. depth, as recorded  "
+                         f"({measured:.0%} of pixels measured)", fontsize=11)
+    figure.colorbar(drawn, ax=axes[0][1], fraction=0.046, pad=0.03).set_label("metres")
+
+    low, high = float(np.percentile(values, 1)), float(np.percentile(values, 99))
+    drawn = axes[1][0].imshow(values, cmap="inferno", vmin=low, vmax=max(high, low + 1e-3))
+    axes[1][0].set_title("3. thermal, invented from 1 and 2", fontsize=11)
+    figure.colorbar(drawn, ax=axes[1][0], fraction=0.046, pad=0.03).set_label(
+        "degrees C" if celsius else "relative brightness, not temperature")
+
+    delta = detections.delta
+    drawn = axes[1][1].imshow(delta, cmap="magma", vmin=0.0,
+                              vmax=max(float(np.percentile(delta, 99.5)), 1e-3))
+    for region in detections.regions:
+        x0, y0, x1, y1 = region.box_xyxy
+        axes[1][1].add_patch(Rectangle((x0 - 2, y0 - 2), x1 - x0 + 4, y1 - y0 + 4,
+                                       fill=False, edgecolor="#35dadb", linewidth=1.4))
+        axes[1][1].annotate(f"+{region.peak_delta:.1f}", (x0, y0 - 6), color="#35dadb",
+                            fontsize=8)
+    found = len(detections.regions)
+    axes[1][1].set_title(f"4. difference from local background  "
+                         f"({found} region{'' if found == 1 else 's'} over threshold)",
+                         fontsize=11)
+    figure.colorbar(drawn, ax=axes[1][1], fraction=0.046, pad=0.03).set_label(
+        "degrees C above surroundings" if celsius else "above surroundings, not degrees")
+
+    figure.suptitle("left column measured, right column computed", fontsize=12)
+    if note:
+        figure.text(0.5, 0.015, note, ha="center", fontsize=8, color="#5a6068")
+        figure.subplots_adjust(bottom=0.075)
+    figure.tight_layout(rect=(0, 0.045 if note else 0, 1, 0.965))
     return _write_figure(figure, path)

@@ -88,3 +88,36 @@ class CommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FootageCommandTests(unittest.TestCase):
+    """The footage command, on a sequence this test writes itself.
+
+    It never reaches for `data/`. That is a 1.2 GB download which is not in
+    this repository and will not be on the machine running this.
+    """
+
+    def test_a_run_over_footage_writes_the_pictures_and_says_what_it_is(self):
+        from tests.test_footage import SequenceOnDisk
+
+        with tempfile.TemporaryDirectory() as folder:
+            made = SequenceOnDisk(Path(folder), frames=4, size=(128, 96))
+            output = Path(folder) / "out"
+            code, text = run(["footage", "--path", str(made.root),
+                              "--stride", "1", "--sources", "2",
+                              "--output", str(output)])
+            self.assertEqual(code, 0, text)
+            for name in ("thermal-frame.png", "pipeline.png", "map-3d.png",
+                         "overview.png"):
+                self.assertTrue((output / name).exists(), f"{name} was not written")
+
+            # The wording is the safety property here. A picture of invented
+            # degrees over someone else's room must never read as a survey.
+            self.assertIn("No thermal camera recorded this footage", text)
+            self.assertIn("invented", text)
+            self.assertIn("measured", text)
+            self.assertIn("what was planted", text)
+
+    def test_footage_needs_a_path_rather_than_defaulting_to_one(self):
+        with self.assertRaises(SystemExit):
+            run(["footage"])

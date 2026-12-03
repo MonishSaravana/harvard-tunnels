@@ -89,6 +89,19 @@ console instead of the terminal:
 .venv/bin/python -m thermal console
 ```
 
+The demo's room is ray-cast from flat boxes, so its surfaces are exactly planar and its
+depth is exact. To run the same detector and mapper over geometry a camera really recorded,
+download an RGB-D sequence and lay an invented thermal channel over it:
+
+```bash
+.venv/bin/python -m thermal footage --path data/rgbd_dataset_freiburg2_pioneer_slam2
+```
+
+The motion, the shape of the room, the depth and its dropouts are measured; every temperature
+is invented. The console offers the same thing as a fourth choice under "Where are you".
+[docs/footage.md](docs/footage.md) has the download, the licence and what that split does
+and does not let you claim.
+
 On a robot, double-click **Start Thermal Inspection.command** and pick where you are. The
 one-page version for a first session is [the bring-up crib sheet](docs/bringup-crib-sheet.md);
 every setting and when to change it is in [the parameters](docs/thermal-parameters.md).

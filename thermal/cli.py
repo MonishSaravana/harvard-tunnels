@@ -347,6 +347,102 @@ def _run_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_footage(args: argparse.Namespace) -> int:
+    """Real RGB-D footage with a simulated thermal channel laid over it.
+
+    The offline demo renders its tunnel from flat boxes: exact planes, exact
+    depth, no dropouts, and a detector that looks good against it is looking
+    good against a cleanliness no room has. This runs the same detector, the
+    same clustering and the same pictures over geometry a camera really
+    recorded, which brings back the holes behind every shiny surface, range
+    noise that grows with distance, and the occlusion that hides a warm thing
+    at the moment you wanted to see it.
+
+    The temperatures are still invented. `thermal/footage.py` sets out which
+    half is measured and which is not, and every file written here says so.
+    """
+    from .bringup import SEPARATOR
+    from .findings import PlausibleHeightBand
+    from .footage import Footage, FootageSource, plant_sources, score_planted
+    from .pipeline import inspect_frames
+    from .route import route_from_frames
+    from .viewer import (save_map_view, save_overview, save_pipeline_strip,
+                         save_thermal_frame)
+
+    footage = Footage.load(args.path, stride=args.stride)
+    sources = plant_sources(footage, args.sources)
+    source = FootageSource(footage, sources, frames=args.frames)
+    output = Path(args.output) if args.output else _default_output("footage")
+    output.mkdir(parents=True, exist_ok=True)
+
+    print(SEPARATOR)
+    print("Footage run. Half of this was measured and half of it was invented:")
+    print("  measured  the camera's motion, the shape of the space, the depth and")
+    print("            its dropouts, and the pose a motion capture rig recorded")
+    print("  invented  every temperature, every emissivity, every warm place, and")
+    print("            the sensor bias, drift and noise laid over them")
+    print("No thermal camera recorded this footage and none of these degrees is a")
+    print("measurement of anything. What is being shown is the detector working")
+    print("against real geometry, not a thermal survey of a real room.")
+    print(SEPARATOR)
+    print(source.describe())
+    print(f"\nrendering {len(source)} frames...", flush=True)
+
+    frames = list(source)
+    config = DetectorConfig()
+    if args.delta is not None:
+        config = replace(config, delta_celsius=args.delta, delta_relative=args.delta)
+    route = route_from_frames(output.name, frames)
+    # The height band is off, and has to be said rather than left to the
+    # default. It is a prior about where steam pipework hangs in a tunnel, and
+    # this footage is a hall recorded from a wheeled robot at knee height.
+    # Leaving it on sets aside findings for being at the wrong height in a
+    # building that has no pipework at any height.
+    run = inspect_frames(frames, source.name, config, route=route,
+                         height_band=PlausibleHeightBand(enabled=False))
+
+    frame, low, high, _ = save_thermal_frame(
+        run.frames[0].thermal, output / "thermal-frame.png",
+        title="thermal invented over recorded footage  ({w}x{h})")
+    print(f"\n  {frame.name}: one frame, {low:.1f} to {high:.1f} C across it")
+    busiest = max(run.detections, key=len)
+    shown = next(f for f in run.frames if f.frame_id == busiest.frame_id)
+    strip = save_pipeline_strip(
+        shown, busiest, output / "pipeline.png",
+        note=f"{footage.name}, frame {busiest.frame_id.rsplit('-', 1)[-1]}. "
+             f"Colour and depth were recorded; the thermal field and everything "
+             f"drawn from it were computed.")
+    print(f"  {strip.name}: one frame at all four stages, measured beside computed")
+    # "simulated room" would be wrong on both counts here: the room is real and
+    # the thermal is not. Neither of the stock captions fits, so say it.
+    mixed = "real room, invented thermal"
+    print(f"  {save_map_view(run, output / 'map-3d.png', provenance=mixed).name}: "
+          f"the 3D map and where the warm places are")
+    print(f"  {save_overview(run, output / 'overview.png', provenance=mixed).name}: "
+          f"the walk from above, with the findings numbered")
+
+    print(f"\n{run.frame_detections} sightings across {len(run.frames)} frames became "
+          f"{len(run.findings)} places:")
+    for number, finding in enumerate(sorted(run.findings, key=lambda f: f.finding_id), 1):
+        where = run.finding_routes.get(finding.finding_id)
+        aside = "" if finding.reported else f"   [set aside: {finding.suppressed_short}]"
+        print(f"  {number}. +{finding.peak_delta:.0f} C above its surroundings, "
+              f"seen {finding.sightings}x - "
+              f"{where.describe() if where else 'no address'}{aside}")
+    if run.unplaced:
+        print(f"\n{len(run.unplaced)} sightings had nowhere to go: "
+              + ", ".join(f"{count} {reason}" for reason, count in run.unplaced_reasons.items()))
+
+    # Scored against what was planted. The rule lives in `footage.py` because
+    # the browser console prints the same comparison into its transcript.
+    print()
+    for line in score_planted(sources, run.findings):
+        print(line)
+    print(f"\neverything is in {output}")
+    print(SEPARATOR)
+    return 0
+
+
 def _run_console(args: argparse.Namespace) -> int:
     """The browser console. Nothing it serves can command the robot."""
     from .console import run_console
@@ -843,6 +939,25 @@ argv: list[str] | None = None) -> int:
     demo.add_argument("--output", type=str, default=None,
                       help="where to write (default runs/thermal-demo-<place>-<timestamp>)")
     demo.set_defaults(handler=_run_demo)
+
+    footage = commands.add_parser(
+        "footage", help="no robot: lay a simulated thermal channel over real RGB-D "
+                        "footage and run the whole pipeline on it")
+    footage.add_argument("--path", type=str, required=True,
+                         help="a TUM RGB-D sequence directory; see docs/footage.md "
+                              "for the download and the licence")
+    footage.add_argument("--stride", type=int, default=24,
+                         help="take every Nth recorded frame (default 24, which turns "
+                              "a 30 Hz sequence into a walk of about 1.25 Hz)")
+    footage.add_argument("--frames", type=int, default=None,
+                         help="stop after this many; the default walks the whole sequence")
+    footage.add_argument("--sources", type=int, default=4,
+                         help="how many warm places to plant on real surfaces (max 4)")
+    footage.add_argument("--delta", type=float, default=None,
+                         help="detection threshold above local background, in C")
+    footage.add_argument("--output", type=str, default=None,
+                         help="where to write (default runs/thermal-footage-<timestamp>)")
+    footage.set_defaults(handler=_run_footage)
 
     check = commands.add_parser(
         "check", help="pre-flight: verify this machine, and the robot if --host is given")
