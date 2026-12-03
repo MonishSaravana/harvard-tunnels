@@ -58,7 +58,39 @@ CLOUD_MAX = 24_000
 # Nobody should be able to ask this for an unbounded number of frames.
 LIMITS = {"frames": (1, 500), "period": (0.0, 60.0), "chunk": (0, 100),
           "delta": (0.5, 40.0), "max_payload_c": (20.0, 60.0),
-          "max_battery_c": (20.0, 70.0), "max_motor_c": (40.0, 110.0)}
+          "max_battery_c": (20.0, 70.0), "max_motor_c": (40.0, 110.0),
+          "stride": (1, 200)}
+# Where the run happens. Two of these contact a robot and two of them do not,
+# and the difference decides what the page is allowed to claim.
+PLACES = ("room", "tunnel", "demo", "footage")
+OFFLINE = ("demo", "footage")
+# A TUM RGB-D sequence is three index files beside two directories of PNGs.
+# Nothing else in the directory is opened.
+FOOTAGE_INDEX = ("rgb.txt", "depth.txt", "groundtruth.txt")
+
+
+def footage_root(raw: str) -> Path:
+    """The footage directory, checked before anything is started from it.
+
+    The page can name any directory on this machine, so the refusal happens
+    here, before the run thread exists, and says which file was missing. The
+    alternative was a traceback half a minute into a render, by which time the
+    page has already said a run is going.
+    """
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError(
+            "Name the footage directory first: the one holding rgb.txt. "
+            "docs/footage.md has the download.")
+    root = Path(text).expanduser()
+    if not root.is_dir():
+        raise ValueError(f"No such directory: {root}")
+    missing = [name for name in FOOTAGE_INDEX if not (root / name).is_file()]
+    if missing:
+        raise ValueError(
+            f"{root} does not look like a TUM RGB-D sequence: "
+            f"{', '.join(missing)} missing. docs/footage.md has the download.")
+    return root
 
 
 def _clamp(name: str, value: float) -> float:
@@ -70,7 +102,7 @@ def _clamp(name: str, value: float) -> float:
 class Settings:
     """What the form sends. Every field has the CLI's default and the CLI's meaning."""
 
-    place: str = "room"                 # room | tunnel | demo
+    place: str = "room"                 # room | tunnel | demo | footage
     host: str = "192.168.80.3"
     user: str = "user"
     frames: int = 24
@@ -82,6 +114,11 @@ class Settings:
     max_battery_c: float = 52.0
     max_motor_c: float = 85.0
     realistic: bool = False
+    # Only read when place is "footage": the sequence directory, and how much
+    # of the 30 Hz recording to keep. 24 turns it into a walk of about 1.25 Hz,
+    # which is the Spot CAM+IR decimated the way a real run decimates it.
+    footage_path: str = ""
+    stride: int = 24
     route: str = ""
     previous: str = ""
 
@@ -95,6 +132,15 @@ class Settings:
             if allowed is not None and value not in allowed:
                 return default
             return value
+
+        def directory(key):
+            # Longer than the other strings are allowed to be: a sequence can
+            # sit deep in somebody's home. Still bounded, and `footage_root` is
+            # what actually decides whether it can be run from.
+            value = data.get(key, "")
+            if not isinstance(value, str) or len(value) > 1000:
+                return ""
+            return value.strip()
 
         def number(key, default, cast):
             value = data.get(key, default)
@@ -116,7 +162,7 @@ class Settings:
                     f"started from this page. Use the launcher's third choice.")
 
         return cls(
-            place=text("place", "room", {"room", "tunnel", "demo"}),
+            place=text("place", "room", set(PLACES)),
             host=text("host", "192.168.80.3"),
             user=text("user", "user"),
             frames=number("frames", 24, int),
@@ -128,6 +174,8 @@ class Settings:
             max_battery_c=number("max_battery_c", 52.0, float),
             max_motor_c=number("max_motor_c", 85.0, float),
             realistic=bool(data.get("realistic")),
+            footage_path=directory("footage_path"),
+            stride=number("stride", 24, int),
             route=text("route", ""),
             previous=text("previous", ""),
         )
@@ -140,12 +188,13 @@ class Settings:
                 "max_payload_c": self.max_payload_c,
                 "max_battery_c": self.max_battery_c,
                 "max_motor_c": self.max_motor_c,
-                "realistic": self.realistic}
+                "realistic": self.realistic,
+                "footage_path": self.footage_path, "stride": self.stride}
 
     def as_namespace(self, output: Path) -> argparse.Namespace:
         """The same namespace the CLI builds, so the run path is the one already tested."""
         return argparse.Namespace(
-            host=None if self.place == "demo" else self.host,
+            host=None if self.place in OFFLINE else self.host,
             user=self.user, password=None, output=str(output),
             frames=self.frames, period=self.period, chunk=self.chunk,
             delta=self.delta, mode=self.mode,
@@ -235,6 +284,11 @@ class RunState:
                 "running": self.running,
                 "place": settings.place if settings else None,
                 "demo": bool(settings and settings.place == "demo"),
+                # Whether a robot is involved at all, which is what decides
+                # whether the four robot readings staying empty is correct or
+                # is a fault. "demo" alone stopped being that question once a
+                # second offline place existed.
+                "offline": bool(settings and settings.place in OFFLINE),
                 "output": str(self.output) if self.output else None,
                 "elapsed_s": round(elapsed, 1),
                 "phase": self.phase,
@@ -772,8 +826,13 @@ class Console:
         with self.guard:
             if self.thread is not None and self.thread.is_alive():
                 raise ValueError("A run is already going. End it before starting another.")
+            if settings.place == "footage":
+                # Checked before the thread exists, so a path that cannot be
+                # run from is an error on the button rather than a traceback
+                # arriving after the page has said a run is going.
+                footage_root(settings.footage_path)
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            label = "demo" if settings.place == "demo" else "bringup"
+            label = settings.place if settings.place in OFFLINE else "bringup"
             output = self.runs / f"{label}-{stamp}"
             self.remember(settings)
             self.state.reset(settings, output)
@@ -846,6 +905,8 @@ class Console:
         try:
             if settings.place == "demo":
                 self._run_demo(settings, output, watch)
+            elif settings.place == "footage":
+                self._run_footage(settings, output, watch)
             else:
                 from .bringup import run_bringup
                 run_bringup(settings.as_namespace(output), watch=watch)
@@ -862,7 +923,8 @@ class Console:
 
     def _artifacts(self, output: Path) -> dict:
         """What the run left behind, so the page can link to it."""
-        wanted = ("thermal-frame.png", "map-3d.png", "overview.png", "report.md",
+        wanted = ("thermal-frame.png", "pipeline.png", "map-3d.png",
+                  "overview.png", "report.md",
                   "findings.json", "route.json", "console.txt", "diagnostics.json",
                   "inspection.rrd")
         found = {}
@@ -952,6 +1014,147 @@ class Console:
             record_inspection(run, output)
             say("")
             say(f"{run.frame_detections} sightings became {len(run.findings)} places.")
+            say(f"everything is in {output}")
+            say("the same files a real run writes, drawn the same way.")
+            say(SEPARATOR)
+        finally:
+            say.close()
+
+    def _run_footage(self, settings: Settings, output: Path, watch: ConsoleWatch) -> None:
+        """Real RGB-D footage, with the thermal channel invented over it.
+
+        The offline demo above renders its room from flat boxes: exact planes,
+        exact depth, nothing missing. This runs the same detector, the same
+        clustering and the same pictures over geometry a camera really
+        recorded, which brings back the dropouts behind every shiny surface,
+        range noise that grows with distance, and the occlusion that hides a
+        warm thing at the moment you wanted to see it.
+
+        The temperatures are still invented, and so is every warm place.
+        `thermal/footage.py` sets out which half is measured; everything
+        written here and everything said on the page repeats it, because a
+        picture of a real room with temperatures on it is the single easiest
+        thing in this project to mistake for a measurement.
+        """
+        from dataclasses import replace
+
+        from .bringup import SEPARATOR, StopRequested, Transcript
+        from .detect import DetectorConfig
+        from .findings import PlausibleHeightBand
+        from .footage import Footage, FootageSource, plant_sources, score_planted
+        from .livefindings import LiveFindings
+        from .pipeline import inspect_frames
+        from .route import route_from_frames
+        from .viewer import (record_inspection, save_map_view, save_overview,
+                             save_pipeline_strip, save_thermal_frame)
+
+        root = footage_root(settings.footage_path)
+        output.mkdir(parents=True, exist_ok=True)
+        say = Transcript(output / "console.txt", watch)
+        try:
+            say(SEPARATOR)
+            say("Footage run. Half of this was measured and half of it was invented:")
+            say("  measured  the camera's motion, the shape of the space, the depth")
+            say("            and its dropouts, and the pose a motion capture rig recorded")
+            say("  invented  every temperature, every emissivity, every warm place, and")
+            say("            the sensor bias, drift and noise laid over them")
+            say("No thermal camera recorded this footage and none of these degrees is a")
+            say("measurement of anything. No robot is involved and nothing here was")
+            say("captured by one. What is being shown is the detector working against")
+            say("real geometry, not a thermal survey of a real room.")
+            say("Nothing is named or classified: the output is warm regions and where")
+            say("they are, never what they are.")
+            say(SEPARATOR)
+
+            watch.phase(2, "reading the footage")
+            footage = Footage.load(root, stride=settings.stride)
+            source = FootageSource(footage, plant_sources(footage),
+                                   frames=settings.frames)
+            say(source.describe())
+
+            config = DetectorConfig()
+            if settings.delta is not None:
+                config = replace(config, delta_celsius=settings.delta,
+                                 delta_relative=settings.delta)
+            # The height band is a prior about where steam pipework hangs in a
+            # tunnel. This footage is a hall walked at knee height, so leaving
+            # it on would set findings aside for being at the wrong height in a
+            # building that has no pipework at any height. Off in the running
+            # preview as well as the final pass, so the two never disagree
+            # about which places count.
+            band = PlausibleHeightBand(enabled=False)
+
+            watch.phase(3, "rendering")
+            say("")
+            say(f"3. rendering {len(source)} frames")
+            frames = []
+            checks = None
+            if settings.chunk:
+                checks = LiveFindings(
+                    lambda taken: inspect_frames(taken, "so far", config,
+                                                 height_band=band),
+                    watch.findings)
+                watch.checking(checks)
+            try:
+                for index, frame in enumerate(source, 1):
+                    frames.append(frame)
+                    # The cycle time is left empty rather than filled with how
+                    # long a frame took to render. That number is this laptop's
+                    # speed, not a capture rate, and the page reads the tile as
+                    # seconds per capture.
+                    watch.capture(index, len(source), source.active_mode, 0.0, frame)
+                    if watch.stopping():
+                        raise StopRequested()
+                    if checks is not None and index % settings.chunk == 0:
+                        checks.consider(frames)
+            except StopRequested:
+                say("   ending as asked; writing what has been rendered")
+            finally:
+                if checks is not None:
+                    checks.close()
+            if len(frames) < 2:
+                say("   fewer than two frames, so there is no walk to build a map from.")
+                return
+            say(f"   {len(frames)} frames rendered")
+
+            watch.phase(4, "building the map")
+            say("")
+            say("4. building the map")
+            run = inspect_frames(frames, source.name, config,
+                                 route=route_from_frames(output.name, frames),
+                                 height_band=band)
+            watch.findings(run)
+            save_thermal_frame(run.frames[0].thermal, output / "thermal-frame.png",
+                               title="thermal invented over recorded footage  ({w}x{h})")
+            # Neither stock caption fits: "simulated room" is wrong about the
+            # room and "what the camera saw" is wrong about the thermal.
+            mixed = "real room, invented thermal"
+            save_map_view(run, output / "map-3d.png", provenance=mixed)
+            save_overview(run, output / "overview.png", provenance=mixed)
+            if run.detections:
+                busiest = max(run.detections, key=len)
+                shown = next(f for f in run.frames if f.frame_id == busiest.frame_id)
+                save_pipeline_strip(
+                    shown, busiest, output / "pipeline.png",
+                    note=f"{footage.name}, frame "
+                         f"{busiest.frame_id.rsplit('-', 1)[-1]}. Colour and depth "
+                         f"were recorded; the thermal field and everything drawn "
+                         f"from it were computed.")
+            record_inspection(run, output)
+
+            say("")
+            say(f"{run.frame_detections} sightings across {len(run.frames)} frames "
+                f"became {len(run.findings)} places.")
+            if run.unplaced:
+                say(f"{len(run.unplaced)} sightings had nowhere to go: " + ", ".join(
+                    f"{count} {reason}" for reason, count in run.unplaced_reasons.items()))
+            say("")
+            # The planted positions are the only reason any of this can be
+            # checked rather than admired, so the comparison is written into
+            # the transcript and not left for two lists to be eyeballed.
+            for line in score_planted(source.sources, run.findings):
+                say(line)
+            say("")
             say(f"everything is in {output}")
             say("the same files a real run writes, drawn the same way.")
             say(SEPARATOR)

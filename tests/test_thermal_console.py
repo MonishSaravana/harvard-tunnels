@@ -15,7 +15,8 @@ import tempfile
 import unittest
 
 from thermal.bringup import BringUp, Stage, Transcript, Watch
-from thermal.console import LIMITS, Console, ConsoleWatch, RunState, Settings
+from thermal.console import (LIMITS, Console, ConsoleWatch, RunState, Settings,
+                             footage_root)
 
 
 class SettingsTests(unittest.TestCase):
@@ -777,6 +778,179 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(request, timeout=5)
         self.assertEqual(caught.exception.code, 403)
+
+
+class FootagePathTests(unittest.TestCase):
+    """The one setting that names a place on this disk, so it is checked early.
+
+    The page can send any string here. Nothing is opened to decide this beyond
+    the three index files a TUM sequence is defined by, and a refusal says
+    which one was missing rather than "invalid path".
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, ignore_errors=True)
+
+    def test_nothing_chosen_asks_for_a_directory(self):
+        with self.assertRaises(ValueError) as caught:
+            footage_root("")
+        self.assertIn("rgb.txt", str(caught.exception))
+
+    def test_a_directory_that_is_not_there_says_so(self):
+        with self.assertRaises(ValueError) as caught:
+            footage_root(str(self.tmp / "nowhere"))
+        self.assertIn("No such directory", str(caught.exception))
+
+    def test_a_directory_that_is_not_a_sequence_names_what_is_missing(self):
+        (self.tmp / "rgb.txt").write_text("# colour\n")
+        with self.assertRaises(ValueError) as caught:
+            footage_root(str(self.tmp))
+        message = str(caught.exception)
+        self.assertIn("depth.txt", message)
+        self.assertIn("groundtruth.txt", message)
+        # The one file that is there is not reported as missing.
+        self.assertNotIn("rgb.txt,", message)
+
+    def test_a_real_sequence_is_accepted(self):
+        from tests.test_footage import SequenceOnDisk
+
+        made = SequenceOnDisk(self.tmp, frames=2)
+        self.assertEqual(footage_root(str(made.root)), made.root)
+
+    def test_a_bad_path_is_refused_before_a_run_thread_exists(self):
+        """A traceback thirty seconds in is worse than a message on the button."""
+        console = Console(runs_dir=self.tmp / "runs")
+        with self.assertRaises(ValueError):
+            console.start(Settings.from_request(
+                {"place": "footage", "footage_path": str(self.tmp / "nowhere")}))
+        self.assertIsNone(console.thread)
+        self.assertFalse(console.state.snapshot()["running"])
+
+
+class FootageSettingsTests(unittest.TestCase):
+    """What the form may say about a footage run, and what the page is told back."""
+
+    def test_footage_is_a_place_the_form_may_ask_for(self):
+        settings = Settings.from_request(
+            {"place": "footage", "footage_path": "data/seq", "stride": 8})
+        self.assertEqual(settings.place, "footage")
+        self.assertEqual(settings.footage_path, "data/seq")
+        self.assertEqual(settings.stride, 8)
+
+    def test_the_stride_is_clamped_like_every_other_number(self):
+        self.assertEqual(
+            Settings.from_request({"place": "footage", "stride": 9999}).stride,
+            LIMITS["stride"][1])
+
+    def test_a_path_that_is_not_a_string_is_dropped_rather_than_used(self):
+        settings = Settings.from_request({"place": "footage", "footage_path": 7})
+        self.assertEqual(settings.footage_path, "")
+
+    def test_footage_carries_no_robot_address(self):
+        """Same property the demo has: no host reaches the run namespace."""
+        namespace = Settings.from_request(
+            {"place": "footage", "host": "192.168.80.3"}).as_namespace(Path("runs/x"))
+        self.assertIsNone(namespace.host)
+
+    def test_the_page_is_told_there_is_no_robot_without_being_told_it_is_the_demo(self):
+        """Four readings only a robot can fill stay empty in both offline places.
+
+        They are correct when empty and look identical to broken unless the
+        page says why, and the page decides that from `offline`. `demo` has to
+        stay its own answer, because the sentence it turns on names the
+        simulated room.
+        """
+        state = RunState()
+        state.reset(Settings.from_request({"place": "footage"}), Path("runs/x"))
+        snapshot = state.snapshot()
+        self.assertTrue(snapshot["offline"])
+        self.assertFalse(snapshot["demo"])
+
+        state.reset(Settings.from_request({"place": "demo"}), Path("runs/x"))
+        self.assertTrue(state.snapshot()["offline"])
+        self.assertTrue(state.snapshot()["demo"])
+
+        state.reset(Settings.from_request({"place": "room"}), Path("runs/x"))
+        self.assertFalse(state.snapshot()["offline"])
+
+    def test_the_path_and_the_stride_come_back_next_time(self):
+        remembered = Settings.from_request(
+            {"place": "footage", "footage_path": "data/seq", "stride": 12}).remembered()
+        self.assertEqual(remembered["footage_path"], "data/seq")
+        self.assertEqual(remembered["stride"], 12)
+
+
+class FootageRunTests(unittest.TestCase):
+    """One short run through the console path, on a sequence this test writes.
+
+    It never reaches for `data/`: that is a 1.2 GB download which is not in
+    this repository and will not be on the machine running this.
+    """
+
+    def test_a_footage_run_writes_the_files_and_says_what_was_invented(self):
+        from tests.test_footage import SequenceOnDisk
+
+        with tempfile.TemporaryDirectory() as folder:
+            made = SequenceOnDisk(Path(folder), frames=4, size=(128, 96))
+            console = Console(runs_dir=Path(folder) / "runs")
+            result = console.start(Settings.from_request(
+                {"place": "footage", "footage_path": str(made.root),
+                 "stride": 1, "frames": 4, "chunk": 0}))
+            console.thread.join(timeout=180)
+            self.assertFalse(console.thread.is_alive(), "the run never finished")
+
+            snapshot = console.state.snapshot()
+            self.assertEqual(snapshot["error"], "", snapshot["error"])
+            output = Path(result["output"])
+            # The folder says which of the three kinds of run wrote it, so a
+            # footage run is never mistaken for a recording off a robot.
+            self.assertTrue(output.name.startswith("footage-"), output.name)
+            for name in ("thermal-frame.png", "pipeline.png", "map-3d.png",
+                         "overview.png"):
+                self.assertTrue((output / name).exists(), f"{name} was not written")
+            # And the page can reach each of them, which is what `_artifacts`
+            # is for: a file written and not listed is a file nobody sees.
+            self.assertIn("pipeline.png", snapshot["result"]["files"])
+
+            # The wording is the safety property. Degrees invented over someone
+            # else's room must never read as a survey of it.
+            transcript = (output / "console.txt").read_text()
+            self.assertIn("No thermal camera recorded this footage", transcript)
+            self.assertIn("No robot is involved", transcript)
+            self.assertIn("measured", transcript)
+            self.assertIn("invented", transcript)
+            self.assertIn("what was planted", transcript)
+
+
+class FootagePageTests(unittest.TestCase):
+    """The page has to say it too. The transcript is not what anyone reads first."""
+
+    def setUp(self) -> None:
+        self.page = Path("thermal/web/index.html").read_text()
+        self.script = Path("thermal/web/console.js").read_text()
+
+    def test_the_page_offers_footage_as_a_place(self):
+        self.assertIn('data-place="footage"', self.page)
+
+    def test_the_page_says_the_temperatures_are_invented(self):
+        explain = [line for line in self.page.splitlines()
+                   if 'data-place="footage"' in line and "<p" in line]
+        self.assertTrue(explain, "the footage choice explains nothing")
+        joined = " ".join(explain).lower()
+        self.assertIn("invent", joined)
+        self.assertIn("no thermal camera recorded", joined)
+
+    def test_the_page_says_no_robot_is_touched_by_a_footage_run(self):
+        note = [line for line in self.page.splitlines()
+                if 'data-place="footage"' in line and "robot" in line]
+        self.assertTrue(note, "the footage choice never mentions the robot")
+        self.assertTrue(any("no robot" in line.lower() or "contacts no robot" in line.lower()
+                            for line in note))
+
+    def test_the_footage_button_does_not_say_recording(self):
+        """Nothing is being recorded: the frames were recorded years ago."""
+        self.assertIn("'Run the footage'", self.script)
 
 
 if __name__ == "__main__":

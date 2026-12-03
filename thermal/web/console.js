@@ -17,6 +17,7 @@ const $ = (id) => document.getElementById(id);
 
 const FILE_NOTES = {
   'thermal-frame.png': 'one frame, with a scale and the hottest point marked',
+  'pipeline.png': 'one frame at all four stages, measured beside computed',
   'map-3d.png': 'the 3D map as a still: the room, the walk, the places',
   'overview.png': 'the walk from above, findings numbered',
   'report.md': 'the written version, with the caveats attached',
@@ -58,6 +59,10 @@ function choosePlace(next) {
     button.setAttribute('aria-checked', String(on));
   }
   const demo = next === 'demo';
+  const footage = next === 'footage';
+  // Two of the four places touch no robot, and the robot fields follow that
+  // rather than following the word "demo".
+  const offline = demo || footage;
   // Every variant is already in the page; showing one is a class, not a
   // rewrite, so the block keeps the height of its longest line and the start
   // button below it never moves.
@@ -68,14 +73,19 @@ function choosePlace(next) {
   }
   // The robot field is dimmed rather than removed, for the same reason.
   for (const node of document.querySelectorAll('.robot-only')) {
-    node.classList.toggle('dimmed', demo);
-    for (const field of node.querySelectorAll('input')) field.disabled = demo;
+    node.classList.toggle('dimmed', offline);
+    for (const field of node.querySelectorAll('input')) field.disabled = offline;
   }
   for (const node of document.querySelectorAll('.demo-only')) node.classList.toggle('hidden', !demo);
+  // The footage path has nowhere to go unless footage is what is being run, so
+  // it is removed rather than dimmed: an empty box on screen reads as something
+  // you forgot to fill in.
+  for (const node of document.querySelectorAll('.footage-only')) node.classList.toggle('hidden', !footage);
   // "Start the run" reads as "start moving" next to a robot, which is why the
   // markup says "Start recording". Setting it here used to put the old label
   // back at runtime, so the page said one thing while the test read another.
-  $('start').textContent = demo ? 'Show me' : 'Start recording';
+  $('start').textContent = demo ? 'Show me'
+    : footage ? 'Run the footage' : 'Start recording';
 }
 
 function settings() {
@@ -96,6 +106,8 @@ function settings() {
     max_battery_c: number('max_battery_c'),
     max_motor_c: number('max_motor_c'),
     realistic: $('realistic').checked,
+    footage_path: $('footage_path').value.trim(),
+    stride: number('stride'),
   };
 }
 
@@ -122,11 +134,13 @@ function drawNumbers(state) {
   // empty, which is correct and looks identical to broken unless it is said.
   const note = $('numbers-note');
   for (const tile of document.querySelectorAll('[data-needs-robot]')) {
-    tile.classList.toggle('unavailable', Boolean(state.demo));
+    tile.classList.toggle('unavailable', Boolean(state.offline));
   }
-  if (state.demo) {
+  if (state.offline) {
     note.hidden = false;
-    note.textContent = 'The offline demo contacts no robot, so the timing, depth and temperature readings stay empty. Everything else is real output.';
+    note.textContent = state.place === 'footage'
+      ? 'This contacts no robot, so the timing, depth and temperature readings stay empty. The geometry below was recorded by somebody else\u2019s camera; every temperature on this page was invented over it.'
+      : 'The offline demo contacts no robot, so the timing, depth and temperature readings stay empty. Everything else is real output.';
   } else if (state.running || state.result) {
     note.hidden = false;
     note.textContent = 'Under 1 s per capture means you can walk and capture. Several seconds means stop at points. Below about 30% with depth, hot spots will not place.';
@@ -155,8 +169,8 @@ function drawStages(state) {
     // beats an empty list that reads like something failed.
     const item = document.createElement('li');
     item.className = 'none';
-    item.textContent = state.demo
-      ? 'the offline demo checks nothing: there is no robot to check'
+    item.textContent = state.offline
+      ? 'nothing to check: there is no robot in this run'
       : 'nothing yet';
     list.textContent = '';
     list.append(item);
@@ -772,7 +786,11 @@ function drawState(state) {
 
   // A page opened or reloaded while a run is going shows that run's choice,
   // not the default, so the two never disagree about what is happening.
-  if (state.place && state.place !== place) choosePlace(state.place);
+  // Only while it is going. The run's place outlives the run in the state, so
+  // without the `running` test the poll put the finished run's choice back
+  // under the pointer every 700 ms and the next run could not be set up at all
+  // without reloading the page.
+  if (state.running && state.place && state.place !== place) choosePlace(state.place);
 
   document.body.classList.toggle('running', state.running);
 
@@ -785,11 +803,17 @@ function drawState(state) {
     showSetup(true);
   }
 
-  const where = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo' }[state.place] || '';
+  const where = { room: 'In a room', tunnel: 'In a tunnel', demo: 'Offline demo',
+                  footage: 'Over footage' }[state.place] || '';
   if (state.running) {
     $('sum-place').textContent = where;
     const parts = [`${state.wanted} captures`];
-    if (state.limits.payload) parts.push(`stops at ${state.limits.payload} °C payload`);
+    // Only where there is a robot to stop. The limits are sent whatever the
+    // place, so an offline run was summarising itself as stopping at a payload
+    // temperature nothing was going to measure.
+    if (state.limits.payload && !state.offline) {
+      parts.push(`stops at ${state.limits.payload} °C payload`);
+    }
     $('sum-knobs').textContent = parts.join(' · ');
   } else if (state.result) {
     $('sum-place').textContent = 'Finished';
@@ -1374,7 +1398,8 @@ function drawDiagnostics(state) {
   list.textContent = '';
   const where = { room: 'a room, every height reported',
                   tunnel: 'a tunnel, 1.00 to 2.10 m reported',
-                  demo: 'offline demo, no robot contacted' }[state.place];
+                  demo: 'offline demo, no robot contacted',
+                  footage: 'recorded footage, thermal invented over it' }[state.place];
   if (where) addRow(list, 'place', where);
   addRow(list, 'captures', state.wanted ? `${state.captures} of ${state.wanted}` : '—');
   if (state.mode) addRow(list, 'stream', state.mode);
@@ -1559,7 +1584,8 @@ for (const cell of document.querySelectorAll('.cell')) {
  * them beside the runs; the page writes them back whenever one changes, so
  * closing the tab is not a way to lose them. */
 const REMEMBERED = ['host', 'user', 'frames', 'period', 'chunk', 'delta', 'mode',
-                    'max_payload_c', 'max_battery_c', 'max_motor_c'];
+                    'max_payload_c', 'max_battery_c', 'max_motor_c',
+                    'footage_path', 'stride'];
 
 let saveTimer = null;
 

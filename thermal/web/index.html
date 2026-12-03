@@ -262,11 +262,13 @@
         <button type="button" role="radio" data-place="room" class="on" aria-checked="true">In a room</button>
         <button type="button" role="radio" data-place="tunnel" aria-checked="false">In a tunnel</button>
         <button type="button" role="radio" data-place="demo" aria-checked="false">Offline demo</button>
+        <button type="button" role="radio" data-place="footage" aria-checked="false">Over footage</button>
       </div>
       <div class="explain stack" id="place-explain">
         <p data-place="room" class="on">A classroom, lab, workshop, anywhere indoors. Warm things at any height are reported, so a laptop on a desk counts. No AprilTag expected.</p>
         <p data-place="tunnel">A steam tunnel with pipework overhead. Only findings 1.00 to 2.10 m off the floor are reported. The rest are set aside with the reason kept, not deleted.</p>
         <p data-place="demo">No robot at all. Renders a simulated room and writes the same pictures a real run writes, so you can see the output before you need it.</p>
+        <p data-place="footage">No robot either. Runs the pipeline over RGB-D footage somebody really recorded and <b>invents</b> the thermal channel over it. The motion, the shape of the room and the depth are measured; every temperature and every warm place is made up. No thermal camera recorded that footage.</p>
       </div>
     </div>
 
@@ -280,6 +282,7 @@
         <p data-place="room" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
         <p data-place="tunnel" class="on">The password comes from the Keychain. If nothing is saved there, run the launcher once.</p>
         <p data-place="demo">Not used by the offline demo, which contacts no robot.</p>
+        <p data-place="footage">Not used: this reads footage off this laptop and contacts no robot.</p>
       </div>
     </div>
 
@@ -322,6 +325,17 @@
       </div>
     </div>
 
+    <div class="field footage-only">
+      <div class="label">Footage</div>
+      <input id="footage_path" spellcheck="false" placeholder="data/rgbd_dataset_freiburg2_pioneer_slam2" aria-label="Footage directory">
+      <div class="knob">
+        <label for="stride">Keep one frame in</label>
+        <div class="row"><input type="number" id="stride" value="24" min="1" max="200"><span class="unit">frames</span></div>
+        <p class="tip">The recording is 30 Hz. <b>24</b> makes it a walk of about 1.25 captures a second, which is the Spot CAM+IR thinned the way a real run thins it.</p>
+      </div>
+      <p class="tip">A TUM RGB-D sequence: the directory holding <b>rgb.txt</b>. Not included here and not redistributed; <b>docs/footage.md</b> has the download, the licence and the attribution. Four warm places are planted at known coordinates on surfaces the footage really contains, and the run scores itself against them.</p>
+    </div>
+
     <div class="field robot-only">
       <div class="label">Stops itself at</div>
       <div class="heats">
@@ -336,6 +350,7 @@
       <p data-place="room" class="on">This records while you drive from the tablet. Nothing is sent anywhere; everything is written to a folder on this laptop.</p>
       <p data-place="tunnel" class="on">This records while you drive from the tablet. Nothing is sent anywhere; everything is written to a folder on this laptop.</p>
       <p data-place="demo">No robot is touched. Everything is written to a folder on this laptop.</p>
+      <p data-place="footage">No robot is touched. The temperatures are invented over somebody else&rsquo;s recording; nothing written here is a measurement of that room.</p>
     </div>
   </div>
   <div class="sheet-foot">
