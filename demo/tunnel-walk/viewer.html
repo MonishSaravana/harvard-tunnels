@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tunnel heat map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#07080b;color:#eceef0;font:15px/1.4 -apple-system,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}canvas:active{cursor:grabbing}
+#head{position:absolute;left:28px;top:22px;pointer-events:none}
+#head h1{margin:0;font-size:26px;font-weight:700}#head p{margin:4px 0 0;color:#8c949e;font-size:14px;max-width:620px}
+#side{position:absolute;right:24px;top:22px;width:300px}
+.stat{display:flex;justify-content:space-between;border-bottom:1px solid #1d2128;padding:7px 0;font-size:14px;color:#8c949e}
+.stat b{color:#eceef0;font-variant-numeric:tabular-nums}
+#list{margin-top:14px}.f{display:flex;gap:12px;padding:10px 12px;margin-bottom:8px;background:#11141a;border:1px solid #232831;border-radius:8px;cursor:pointer}
+.f:hover{border-color:#ffb02e}.f .n,.pin{width:30px;height:30px;border-radius:50%;background:#ffb02e;color:#000;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.f b{font-size:17px}.f small{display:block;color:#8c949e;font-size:12.5px}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}to{opacity:1}}
+#empty{color:#5f6772;font-size:13.5px;padding:8px 0}
+.pin{position:absolute;transform:translate(-50%,-150%);border:2px solid #fff;box-shadow:0 0 18px #ff7a00;pointer-events:none}
+.pin:after{content:"";position:absolute;left:50%;top:100%;width:2px;height:15px;background:#fff;margin-left:-1px}
+.ring{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border:2px dashed #9aa3ad;border-radius:50%;pointer-events:none}
+.ring span{position:absolute;left:32px;top:2px;white-space:nowrap;font-size:12px;color:#9aa3ad}
+#bar{position:absolute;left:28px;right:348px;bottom:54px;display:flex;align-items:center;gap:14px}
+button{background:#ffb02e;border:0;border-radius:6px;padding:9px 18px;font-weight:700;font-size:14px;cursor:pointer;min-width:92px}
+input[type=range]{flex:1;accent-color:#ffb02e}
+#t{font-variant-numeric:tabular-nums;color:#8c949e;min-width:150px;text-align:right;font-size:13.5px}
+#opts{position:absolute;left:28px;bottom:96px;display:flex;gap:18px;color:#8c949e;font-size:13.5px}#opts label{cursor:pointer}
+#scale{position:absolute;right:24px;bottom:54px;width:300px;font-size:12px;color:#8c949e}
+#scale i{display:block;height:10px;border-radius:3px;margin-bottom:4px;background:linear-gradient(90deg,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf)}
+#scale div{display:flex;justify-content:space-between}
+#note{position:absolute;left:28px;bottom:18px;color:#5f6772;font-size:12.5px}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="head"><h1>Tunnel heat map, built as the robot walks</h1><p>Drag to orbit, scroll to zoom, shift-drag to move. Colour is the temperature each mapped surface read, relative to the typical surface in view.</p></div>
+<div id="side"><div class="stat">Walked<b id="s1">0 m</b></div><div class="stat">Frames mapped<b id="s2">0</b></div><div class="stat">Points in map<b id="s3">0</b></div>
+<div id="list"><div id="empty">No hot spots identified yet.</div></div></div>
+<div id="pins"></div>
+<div id="opts"><label><input type="checkbox" id="ceil" checked> Hide ceiling</label><label><input type="checkbox" id="rgb"> Camera colours instead of heat</label><label><input type="checkbox" id="truth"> Show what was planted</label><label><input type="checkbox" id="spin"> Slow orbit</label></div>
+<div id="bar"><button id="play">Play</button><input type="range" id="sl" min="0" step="0.01" value="0"><span id="t"></span></div>
+<div id="scale"><i></i><div><span>-1.5 °C</span><span>against the typical surface</span><span>+7 °C</span></div></div>
+<div id="note">Simulated tunnel, simulated camera and simulated temperatures. The map and the hot spots are what the inspection pipeline computed from them.</div>
+<script>
+const D=/*DATA*/null;
+const dec=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer)};
+const pos=dec(D.pos,Float32Array),col=dec(D.col,Uint8Array),heat=dec(D.heat,Uint8Array),frm=dec(D.frame,Uint8Array);
+const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:true});
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o};
+const prog=(v,f)=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);return p};
+const P=prog(`precision highp float;attribute vec3 p;attribute vec3 c;attribute float h;attribute float f;uniform mat4 m;uniform float t,ceil,rgb,px;varying vec3 vc;varying float va;
+vec3 inferno(float x){vec3 a=vec3(.231,.059,.439),b=vec3(.549,.161,.506),c2=vec3(.871,.286,.408),d=vec3(.996,.624,.427),e=vec3(.988,.992,.749);
+x=clamp(x,0.,1.)*4.;return x<1.?mix(a,b,x):x<2.?mix(b,c2,x-1.):x<3.?mix(c2,d,x-2.):mix(d,e,x-3.);}
+void main(){gl_Position=m*vec4(p,1.);float hc=h*255./8.-3.;float k=clamp((hc-2.5)/4.,0.,1.);float g=dot(c,vec3(.33));
+vec3 th=inferno((hc+1.5)/8.5)*(.50+1.0*g)+k*vec3(.10,.07,0.);vc=mix(th,c*1.05+.03,rgb);
+float fresh=clamp(1.-(t-f)/3.,0.,1.);vc+=fresh*vec3(.08,.20,.22);
+va=(f<=t&&(ceil<.5||p.z<1.92))?1.:0.;gl_PointSize=va*min(px*(1.+1.2*k)/gl_Position.w,9.);}`,
+`precision mediump float;varying vec3 vc;varying float va;void main(){if(va<.5)discard;vec2 d=gl_PointCoord-.5;if(dot(d,d)>.25)discard;gl_FragColor=vec4(vc,1.);}`);
+const L=prog(`attribute vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}`,`precision mediump float;uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}`);
+const buf=(d,pr,n,nm,type)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return()=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);const l=gl.getAttribLocation(pr,nm);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,n,type||gl.FLOAT,type===gl.UNSIGNED_BYTE&&nm!=='f',0,0)}};
+const bp=buf(pos,P,3,'p'),bc=buf(col,P,3,'c',gl.UNSIGNED_BYTE),bh=buf(heat,P,1,'h',gl.UNSIGNED_BYTE),bf=buf(new Float32Array(frm),P,1,'f');
+const path=new Float32Array(D.path.flat()),bl=buf(path,L,3,'p');
+// camera
+let cam={yaw:-1.05,pitch:0.62,dist:12.5,tgt:[0,9.5,0.6]},t=0,playing=false,M=null;
+const mul=(a,b)=>{const o=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o};
+function mvp(){const w=cv.width,h=cv.height,f=1/Math.tan(.42),n=.1,fa=200;
+const pr=new Float32Array([f/(w/h),0,0,0,0,f,0,0,0,0,(fa+n)/(n-fa),-1,0,0,2*fa*n/(n-fa),0]);
+const cp=Math.cos(cam.pitch),e=[cam.tgt[0]+cam.dist*cp*Math.sin(cam.yaw),cam.tgt[1]-cam.dist*cp*Math.cos(cam.yaw),cam.tgt[2]+cam.dist*Math.sin(cam.pitch)];
+let z=[e[0]-cam.tgt[0],e[1]-cam.tgt[1],e[2]-cam.tgt[2]];const zl=Math.hypot(...z);z=z.map(v=>v/zl);
+let x=[-z[1],z[0],0];const xl=Math.hypot(...x);x=x.map(v=>v/xl);const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+const d=a=>-(a[0]*e[0]+a[1]*e[1]+a[2]*e[2]);
+const v=new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,d(x),d(y),d(z),1]);cam.x=x;cam.y=y;return mul(pr,v)}
+const proj=p=>{const m=M,w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];if(w<.1)return null;
+return[(m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12])/w*.5+.5,1-((m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13])/w*.5+.5)]};
+const $=id=>document.getElementById(id),sl=$('sl');sl.max=D.frames-1;
+const pins=$('pins'),list=$('list');let shown=0;
+D.findings.sort((a,b)=>a.first-b.first);
+D.findings.forEach(f=>{f.pin=document.createElement('div');f.pin.className='pin';f.pin.textContent=f.n;f.pin.style.display='none';pins.appendChild(f.pin);
+f.row=document.createElement('div');f.row.className='f';f.row.innerHTML=`<div class="n">${f.n}</div><div><b>+${f.peak} °C</b><small>${f.name}</small><small>${f.pos[1].toFixed(1)} m along · ${f.pos[2].toFixed(2)} m off floor · seen in ${f.sightings} frames</small></div>`;
+f.row.onclick=()=>{cam.tgt=f.pos.slice();cam.dist=4.5};});
+D.planted.forEach(s=>{s.el=document.createElement('div');s.el.className='ring';s.el.innerHTML=`<span>planted +${s.rise} °C: ${s.name}${s.found?'':' (not found)'}</span>`;pins.appendChild(s.el)});
+function hud(){const fi=Math.floor(t);let d=0;for(let i=1;i<=fi;i++)d+=Math.hypot(D.path[i][0]-D.path[i-1][0],D.path[i][1]-D.path[i-1][1],D.path[i][2]-D.path[i-1][2]);
+let n=0;for(let i=0;i<frm.length;i++)if(frm[i]<=fi)n++;
+$('s1').textContent=d.toFixed(1)+' m';$('s2').textContent=(fi+1)+' of '+D.frames;$('s3').textContent=n.toLocaleString();
+$('t').textContent='frame '+(fi+1)+' of '+D.frames;
+const vis=D.findings.filter(f=>f.first<=t);if(vis.length!==shown){shown=vis.length;list.innerHTML=vis.length?'':'<div id="empty">No hot spots identified yet.</div>';vis.forEach(f=>list.appendChild(f.row))}}
+let lastHud=-1;
+function draw(){const r=devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+gl.viewport(0,0,w,h);gl.clearColor(.027,.031,.043,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
+if($('spin').checked)cam.yaw+=.0025;M=mvp();
+gl.useProgram(P);bp();bc();bh();bf();gl.uniformMatrix4fv(gl.getUniformLocation(P,'m'),false,M);
+gl.uniform1f(gl.getUniformLocation(P,'t'),t);gl.uniform1f(gl.getUniformLocation(P,'ceil'),$('ceil').checked?1:0);gl.uniform1f(gl.getUniformLocation(P,'rgb'),$('rgb').checked?1:0);
+gl.uniform1f(gl.getUniformLocation(P,'px'),h*.062);gl.drawArrays(gl.POINTS,0,D.n);
+gl.useProgram(L);bl();gl.uniformMatrix4fv(gl.getUniformLocation(L,'m'),false,M);gl.uniform3f(gl.getUniformLocation(L,'c'),.2,.95,1.);gl.disable(gl.DEPTH_TEST);
+gl.drawArrays(gl.LINE_STRIP,0,Math.floor(t)+1);
+const cw=cv.clientWidth,ch=cv.clientHeight;
+D.findings.forEach(f=>{const q=f.first<=t?proj(f.pos):null;f.pin.style.display=q?'flex':'none';if(q){f.pin.style.left=q[0]*cw+'px';f.pin.style.top=q[1]*ch+'px'}});
+D.planted.forEach(s=>{const q=$('truth').checked?proj(s.pos):null;s.el.style.display=q?'block':'none';if(q){s.el.style.left=q[0]*cw+'px';s.el.style.top=q[1]*ch+'px'}});
+if(Math.floor(t)!==lastHud){lastHud=Math.floor(t);hud()}requestAnimationFrame(draw)}
+let last=performance.now();setInterval(()=>{const now=performance.now();if(playing){t=Math.min(D.frames-1,t+(now-last)/1000*6);sl.value=t;if(t>=D.frames-1){playing=false;$('play').textContent='Replay'}}last=now},30);
+$('play').onclick=()=>{if(t>=D.frames-1)t=0;playing=!playing;$('play').textContent=playing?'Pause':'Play'};
+sl.oninput=()=>{t=+sl.value;playing=false;$('play').textContent='Play'};
+let drag=null;cv.onmousedown=e=>{drag=[e.clientX,e.clientY,e.shiftKey||e.button===2]};cv.oncontextmenu=e=>e.preventDefault();
+onmouseup=()=>drag=null;onmousemove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;
+if(drag[2]){const k=cam.dist*.0016;for(let i=0;i<3;i++)cam.tgt[i]+=-cam.x[i]*dx*k+cam.y[i]*dy*k}else{cam.yaw-=dx*.006;cam.pitch=Math.max(.05,Math.min(1.5,cam.pitch+dy*.006))}};
+cv.onwheel=e=>{e.preventDefault();cam.dist=Math.max(1.2,Math.min(60,cam.dist*Math.exp(e.deltaY*.0012)))};
+if(location.hash==='#end'){t=D.frames-1;sl.value=t}
+draw();
+</script></body></html>

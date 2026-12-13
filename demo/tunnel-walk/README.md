@@ -32,3 +32,11 @@ From the repository root, with the project's virtual environment:
 The dataset directory name must contain `freiburg2`, because the footage loader picks camera intrinsics from it. `film.html` is the page template; `build_film.py` fills it with the point cloud and images.
 
 One thing the run script works around: `thermal/footage.py` levels the world from the camera's average tilt, which assumes a camera that is level on average. This walk sweeps the camera up to the ceiling, so `run_footage.py` rotates the planted sources into the loader's frame and the results back out.
+
+## Interactive heat map
+
+`build_viewer.py` and `viewer.html` build an older, simpler page: the same point cloud with orbit, zoom and a timeline, no captions. It was last built before the camera sweep and the sensor models were added, so expect to adjust it.
+
+```bash
+.venv/bin/python demo/tunnel-walk/build_viewer.py runs/tunnel-walk/run.pkl runs/tunnel-walk/heatmap-3d.html demo/tunnel-walk/viewer.html
+```
