@@ -60,3 +60,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .DS_Store
+
+# The one image kept in the repository: the AI-repainted opening frame of the
+# walkthrough film. It is not a camera capture.
+!/demo/tunnel-walk/opening-frame.png
